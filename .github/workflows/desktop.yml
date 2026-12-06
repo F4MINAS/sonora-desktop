@@ -111,13 +111,14 @@ jobs:
           name: ${{ matrix.artifact }}
           path: artifacts
       # apt runs postinst, which sets up the desktop entry, the sandbox and the
-      # AppArmor profile. No display on the runner, so run under xvfb.
+      # AppArmor profile. The binary is sonora-desktop because electron-builder
+      # takes the executable name from package.json's name, not productName.
       - name: Smoke test (deb)
         if: matrix.name == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y ./artifacts/*.deb
-          timeout 90s xvfb-run -a sonora --smoke-test
+          timeout 90s xvfb-run -a sonora-desktop --smoke-test
       - name: Smoke test (installer)
         if: matrix.name == 'Windows'
         shell: pwsh
