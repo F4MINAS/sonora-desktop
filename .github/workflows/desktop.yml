@@ -147,12 +147,13 @@ jobs:
         with:
           files: artifacts/*
           body: |
-            Installers for macOS, Windows and Linux.
+            Installers for macOS, Windows and Linux. Each installer contains the
+            whole app; there is no separate download.
 
-            **macOS** — open the dmg and drag Sonora into Applications. The build
-            is not notarized, so the first launch needs **System Settings →
-            Privacy & Security → Open Anyway** (or run
-            `xattr -dr com.apple.quarantine /Applications/Sonora.app`).
+            **macOS** — requires macOS 13 Ventura or newer. Open the dmg and drag
+            Sonora into Applications. The build is not notarized, so the first
+            launch needs **System Settings → Privacy & Security → Open Anyway**
+            (or run `xattr -dr com.apple.quarantine /Applications/Sonora.app`).
             Apple silicon: the arm64 dmg. Intel: the x64 dmg.
 
             **Windows** — run the installer. SmartScreen may warn; choose

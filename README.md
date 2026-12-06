@@ -27,7 +27,7 @@ workflow builds all three and attaches them to a release on a `v*` tag. The
 Linux AppImage uses electron-builder's static runtime, so it launches without
 libfuse2 on current distributions. CI starts every artifact once before
 uploading: the macOS app, the AppImage and the installed deb on Ubuntu 24.04,
-and the Windows installer.
+and the Windows installer. The macOS build requires macOS 13 Ventura or newer.
 
 ## Icons
 
