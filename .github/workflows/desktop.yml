@@ -30,7 +30,7 @@ jobs:
             target: --win
             artifacts: out/*.exe
           - name: Linux
-            os: ubuntu-latest
+            os: ubuntu-24.04
             target: --linux
             artifacts: |
               out/*.AppImage
@@ -74,14 +74,37 @@ jobs:
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Sonora did not exit" }
           if ($p.ExitCode -ne 0) { throw "Sonora exited with $($p.ExitCode)" }
           Write-Host "Sonora started, rendered the offline page and exited cleanly"
-      # No libfuse2 on the runner: this only passes with the static runtime,
-      # which is exactly the failure a double-click on Ubuntu 24.04+ shows.
-      - name: Smoke test
+      # The file people download is the installer, not win-unpacked: run it
+      # silently, find what it installed and start that.
+      - name: Smoke test (installer)
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem .\out\Sonora-*-win-x64.exe | Select-Object -First 1
+          if (-not $installer) { throw "No installer found" }
+          Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Sonora.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw "Installed app not found" }
+          $p = Start-Process -FilePath $app.FullName -ArgumentList "--smoke-test" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Installed app did not exit" }
+          if ($p.ExitCode -ne 0) { throw "Installed app exited with $($p.ExitCode)" }
+          Write-Host "Installed app started and exited cleanly"
+      # The real download paths: the AppImage with no flags (its AppRun adds
+      # --no-sandbox only when user namespaces are unavailable, as on 24.04),
+      # then the deb installed through apt, so postinst and its AppArmor
+      # profile run too. Neither has libfuse2 or a display on this runner.
+      - name: Smoke test (AppImage)
         if: matrix.name == 'Linux'
         run: |
           chmod +x out/*.AppImage
           ./out/*.AppImage --appimage-version
-          timeout 90s xvfb-run -a ./out/*.AppImage --no-sandbox --smoke-test
+          timeout 90s xvfb-run -a ./out/*.AppImage --smoke-test
+      - name: Smoke test (deb)
+        if: matrix.name == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./out/*.deb
+          timeout 90s xvfb-run -a sonora --smoke-test
       - uses: actions/upload-artifact@v4
         with:
           name: sonora-${{ matrix.name }}

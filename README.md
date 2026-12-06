@@ -25,7 +25,9 @@ npm run dist:linux   # AppImage + deb, x64
 Output lands in `out/`. Each target is built on its own OS: the GitHub Actions
 workflow builds all three and attaches them to a release on a `v*` tag. The
 Linux AppImage uses electron-builder's static runtime, so it launches without
-libfuse2 on current distributions; CI runs each build once before uploading.
+libfuse2 on current distributions. CI starts every artifact once before
+uploading: the macOS app, the AppImage and the installed deb on Ubuntu 24.04,
+and the Windows installer.
 
 ## Icons
 
@@ -34,14 +36,15 @@ and electron-builder turns that into `.icns`, `.ico` and the Linux sizes.
 
 ## Signing
 
-The builds carry an ad-hoc signature, not a Developer ID, so macOS still treats
-them as from an unidentified developer and quarantines the download: the first
-launch needs
+The macOS builds carry an ad-hoc signature, not a Developer ID, so macOS still
+treats them as from an unidentified developer and quarantines the download: the
+first launch needs
 **System Settings → Privacy & Security → Open Anyway** (or
-`xattr -dr com.apple.quarantine /Applications/Sonora.app`). Windows shows a
-SmartScreen prompt. Adding a Developer ID certificate and notarisation later
-needs only the usual electron-builder secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`,
-`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) in the repo.
+`xattr -dr com.apple.quarantine /Applications/Sonora.app`). Windows is unsigned,
+so SmartScreen shows a prompt. Adding a Developer ID certificate and
+notarisation later needs only the usual electron-builder secrets (`CSC_LINK`,
+`CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`)
+in the repo.
 
 ## What the shell does
 
