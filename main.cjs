@@ -25,6 +25,9 @@ const APP_URL = "https://sonora.kobaltdev.ltd";
 const APP_HOSTS = new Set([
   "sonora.kobaltdev.ltd",
   "account.kobaltdev.ltd",
+  // kobalt can sign people in with Discord, and Spotify linking has its own
+  // consent page: both trips have to finish in this session to land back here.
+  "discord.com",
   "accounts.spotify.com",
 ]);
 

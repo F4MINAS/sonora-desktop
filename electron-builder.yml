@@ -57,6 +57,9 @@ linux:
   synopsis: Your library, playlists and full songs.
   description: Your library, playlists and full songs, in a window of its own.
   maintainer: Arnau Olmos <arnau@kobaltdev.ltd>
+  # The .desktop filename follows package.json's desktopName, so the launcher
+  # and the running window agree on the app id (and the icon in the dock).
+  syncDesktopName: true
   target:
     - AppImage
     - deb

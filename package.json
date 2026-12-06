@@ -3,6 +3,7 @@
   "productName": "Sonora",
   "version": "0.1.0",
   "description": "Sonora for the desktop: your library, playlists and full songs.",
+  "desktopName": "Sonora",
   "main": "main.cjs",
   "private": true,
   "author": {

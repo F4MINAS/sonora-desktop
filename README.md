@@ -46,8 +46,9 @@ needs only the usual electron-builder secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`,
 - Persistent session (`persist:sonora`), so sign-in survives a restart.
 - A stock Chrome user agent, so YouTube does not treat the app as an embedded
   browser.
-- In-window navigation only for `sonora.kobaltdev.ltd`, `account.kobaltdev.ltd`
-  and `accounts.spotify.com`; every other link opens in the system browser.
+- In-window navigation only for `sonora.kobaltdev.ltd`, `account.kobaltdev.ltd`,
+  `discord.com` and `accounts.spotify.com`; every other link opens in the system
+  browser.
 - No Node in the page: `nodeIntegration` off, `contextIsolation` and `sandbox`
   on, no preload.
 - A local “can’t reach Sonora” page when the server is down.

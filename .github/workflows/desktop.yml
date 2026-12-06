@@ -21,17 +21,17 @@ jobs:
         include:
           - name: macOS
             os: macos-latest
-            script: dist:mac
+            target: --mac
             artifacts: |
               out/*.dmg
               out/*.zip
           - name: Windows
             os: windows-latest
-            script: dist:win
+            target: --win
             artifacts: out/*.exe
           - name: Linux
             os: ubuntu-latest
-            script: dist:linux
+            target: --linux
             artifacts: |
               out/*.AppImage
               out/*.deb
@@ -42,8 +42,13 @@ jobs:
           node-version: 22
       - name: Install
         run: npm install --no-audit --no-fund
+      - name: Icons
+        run: npm run icons
+      # --publish never: the release job publishes. electron-builder otherwise
+      # tries to upload from every job because the build started on a tag, and
+      # fails without GH_TOKEN.
       - name: Build installers
-        run: npm run ${{ matrix.script }}
+        run: npx electron-builder ${{ matrix.target }} --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: sonora-${{ matrix.name }}
