@@ -18,6 +18,13 @@ const { app, BrowserWindow, Menu, shell, session } = require("electron");
 const APP_URL = "https://sonora.kobaltdev.ltd";
 
 /**
+ * CI cannot click through the app, but it can prove the packaged shell starts
+ * and renders. `--smoke-test` shows the bundled offline page — no network, so
+ * a deploy cannot fail CI — then exits 0 once the page has painted.
+ */
+const SMOKE_TEST = process.argv.includes("--smoke-test");
+
+/**
  * Everything the app itself may show in its own window: the site and its API,
  * kobalt's sign-in, and Spotify's consent page. Linking Spotify lands back on
  * the site, so that trip has to happen in this session too.
@@ -114,6 +121,35 @@ function createWindow() {
   });
   mainWindow = win;
 
+  if (SMOKE_TEST) {
+    const timer = setTimeout(() => {
+      console.error("sonora smoke: renderer did not load");
+      app.exit(1);
+    }, 20000);
+    win.webContents.once("did-finish-load", () => {
+      win.webContents
+        .executeJavaScript("document.querySelector('h1')?.textContent || ''")
+        .then((heading) => {
+          clearTimeout(timer);
+          const text = String(heading).trim();
+          console.log(`sonora smoke: ${text || "empty page"}`);
+          app.exit(text ? 0 : 1);
+        })
+        .catch((error) => {
+          clearTimeout(timer);
+          console.error(`sonora smoke: ${error}`);
+          app.exit(1);
+        });
+    });
+    win.webContents.once("did-fail-load", (_event, code, description) => {
+      clearTimeout(timer);
+      console.error(`sonora smoke: ${code} ${description}`);
+      app.exit(1);
+    });
+    void win.loadFile(path.join(__dirname, "offline.html"));
+    return;
+  }
+
   const keepOutside = (event, url) => {
     if (isAppUrl(url)) return;
     event.preventDefault();
@@ -175,7 +211,7 @@ function installMenu() {
 
 app.setName("Sonora");
 
-if (!app.requestSingleInstanceLock()) {
+if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
