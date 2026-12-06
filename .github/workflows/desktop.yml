@@ -21,17 +21,17 @@ jobs:
         include:
           - name: macOS
             os: macos-latest
-            target: --mac
+            script: dist:mac
             artifacts: |
               out/*.dmg
               out/*.zip
           - name: Windows
             os: windows-latest
-            target: --win
+            script: dist:win
             artifacts: out/*.exe
           - name: Linux
             os: ubuntu-latest
-            target: --linux
+            script: dist:linux
             artifacts: |
               out/*.AppImage
               out/*.deb
@@ -43,7 +43,7 @@ jobs:
       - name: Install
         run: npm install --no-audit --no-fund
       - name: Build installers
-        run: npx electron-builder ${{ matrix.target }} --publish never
+        run: npm run ${{ matrix.script }}
       - uses: actions/upload-artifact@v4
         with:
           name: sonora-${{ matrix.name }}
