@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The app mark, on the macOS grid: an 824 px body with a 100 px margin and
+       the corner radius macOS gives its own icons. The gradient samples the
+       existing icon's blue (#2447f5) down to its near-black corner (#0b0c11). -->
+  <defs>
+    <linearGradient id="sonora" x1="100" y1="100" x2="924" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2447f5"/>
+      <stop offset="0.5" stop-color="#1b2d8d"/>
+      <stop offset="1" stop-color="#0b0c11"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sonora)"/>
+  <path
+    d="M430 663V357h225"
+    fill="none"
+    stroke="#ffffff"
+    stroke-width="46"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="607" cy="690" r="69" fill="#ffffff"/>
+</svg>

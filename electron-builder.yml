@@ -1,0 +1,72 @@
+# Sonora's installers. The shell has no runtime dependencies: everything the
+# app shows comes from https://sonora.kobaltdev.ltd, so the package is the
+# window, the offline page and the icon.
+appId: ltd.kobaltdev.sonora
+productName: Sonora
+copyright: © 2026 Arnau Olmos
+
+directories:
+  output: out
+  buildResources: build
+
+files:
+  - main.cjs
+  - offline.html
+  - package.json
+
+# Without a Developer ID certificate electron-builder signs nothing, leaving
+# the bundle's linker signature stale. This re-signs it ad-hoc; a real
+# certificate, when configured, is applied afterwards and replaces it.
+afterPack: scripts/adhoc-sign.cjs
+
+artifactName: Sonora-${version}-${os}-${arch}.${ext}
+
+mac:
+  category: public.app-category.music
+  darkModeSupport: true
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+
+dmg:
+  title: Sonora
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Sonora
+
+linux:
+  category: AudioVideo
+  synopsis: Your library, playlists and full songs.
+  description: Your library, playlists and full songs, in a window of its own.
+  maintainer: Arnau Olmos <arnau@kobaltdev.ltd>
+  target:
+    - AppImage
+    - deb
+  desktop:
+    entry:
+      Name: Sonora
+      StartupWMClass: Sonora
+
+publish:
+  provider: github
+  owner: F4MINAS
+  repo: sonora-desktop
+  releaseType: release

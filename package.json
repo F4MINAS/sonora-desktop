@@ -1,0 +1,31 @@
+{
+  "name": "sonora-desktop",
+  "productName": "Sonora",
+  "version": "0.1.0",
+  "description": "Sonora for the desktop: your library, playlists and full songs.",
+  "main": "main.cjs",
+  "private": true,
+  "author": {
+    "name": "Arnau Olmos",
+    "email": "arnau@kobaltdev.ltd"
+  },
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/F4MINAS/sonora-desktop.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "icons": "node scripts/make-icon.cjs",
+    "pack": "npm run icons && electron-builder --dir",
+    "dist": "npm run icons && electron-builder",
+    "dist:mac": "npm run icons && electron-builder --mac",
+    "dist:win": "npm run icons && electron-builder --win",
+    "dist:linux": "npm run icons && electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "sharp": "0.34.5"
+  }
+}
