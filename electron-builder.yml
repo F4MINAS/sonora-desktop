@@ -5,6 +5,12 @@ appId: ltd.kobaltdev.sonora
 productName: Sonora
 copyright: © 2026 Arnau Olmos
 
+# The static AppImage runtime mounts without libfuse2. electron-builder 26
+# otherwise ships the legacy FUSE2 bundle, which current distributions no
+# longer install.
+toolsets:
+  appimage: "1.0.3"
+
 directories:
   output: out
   buildResources: build

@@ -49,6 +49,29 @@ jobs:
       # fails without GH_TOKEN.
       - name: Build installers
         run: npx electron-builder ${{ matrix.target }} --publish never
+      - name: Smoke test
+        if: matrix.name == 'macOS'
+        run: |
+          codesign --verify --deep --strict out/mac-arm64/Sonora.app
+          ./out/mac-arm64/Sonora.app/Contents/MacOS/Sonora --version
+      - name: Smoke test
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: |
+          $app = ".\out\win-unpacked\Sonora.exe"
+          if (-not (Test-Path $app)) { throw "No unpacked app at $app" }
+          $p = Start-Process -FilePath $app -ArgumentList "--version" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Sonora did not exit" }
+          if ($p.ExitCode -ne 0) { throw "Sonora exited with $($p.ExitCode)" }
+          Write-Host "Sonora started and exited cleanly"
+      # No libfuse2 on the runner: this only passes with the static runtime,
+      # which is exactly the failure a double-click on Ubuntu 24.04+ shows.
+      - name: Smoke test
+        if: matrix.name == 'Linux'
+        run: |
+          chmod +x out/*.AppImage
+          ./out/*.AppImage --appimage-version
+          timeout 60s xvfb-run -a ./out/*.AppImage --no-sandbox --version
       - uses: actions/upload-artifact@v4
         with:
           name: sonora-${{ matrix.name }}
@@ -68,4 +91,21 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
-          generate_release_notes: true
+          body: |
+            Installers for macOS, Windows and Linux.
+
+            **macOS** — open the dmg and drag Sonora into Applications. The build
+            is not notarized, so the first launch needs **System Settings →
+            Privacy & Security → Open Anyway** (or run
+            `xattr -dr com.apple.quarantine /Applications/Sonora.app`).
+            Apple silicon: the arm64 dmg. Intel: the x64 dmg.
+
+            **Windows** — run the installer. SmartScreen may warn; choose
+            **More info → Run anyway**.
+
+            **Linux** — make the AppImage executable and run it, or install the
+            deb with `sudo apt install ./Sonora-*.deb`. The AppImage carries its
+            own static runtime, so it does not need libfuse2.
+
+            Sonora opens https://sonora.kobaltdev.ltd, so every web deploy is
+            in the app as soon as it ships.

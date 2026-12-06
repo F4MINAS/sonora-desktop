@@ -23,7 +23,9 @@ npm run dist:linux   # AppImage + deb, x64
 ```
 
 Output lands in `out/`. Each target is built on its own OS: the GitHub Actions
-workflow builds all three and attaches them to a release on a `v*` tag.
+workflow builds all three and attaches them to a release on a `v*` tag. The
+Linux AppImage uses electron-builder's static runtime, so it launches without
+libfuse2 on current distributions; CI runs each build once before uploading.
 
 ## Icons
 
