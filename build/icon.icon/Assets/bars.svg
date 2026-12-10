@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The Sonora mark's five bars, on the same grid as the blue tile they sit
+       on. Icon Composer paints this shape with the layer fill, so the bars are
+       white here and take the colour chosen for each appearance in icon.json. -->
+  <g fill="#ffffff">
+    <rect x="215.5" y="416.1" width="79.7" height="192.0"/>
+    <rect x="343.9" y="320.4" width="79.7" height="383.3"/>
+    <rect x="472.2" y="223.9" width="79.7" height="576.1"/>
+    <rect x="600.6" y="320.4" width="79.7" height="383.3"/>
+    <rect x="729.0" y="416.1" width="79.7" height="192.0"/>
+  </g>
+</svg>
