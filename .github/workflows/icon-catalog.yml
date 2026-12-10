@@ -10,7 +10,8 @@
 # Xcode is pinned to 26.4.1 on purpose. actool 26.5 and later crash on every
 # .icon document before reading it ("attempt to insert nil object from
 # objects[0]" in selectCatalogIconComposerItemsFromCollection); 26.4.1 compiles
-# the same document cleanly.
+# the same document cleanly. The document is copied to Icon.icon because actool
+# matches its name to the --app-icon value.
 name: Icon catalog
 
 on:
@@ -31,7 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/catalog"
-          xcrun actool build/icon.icon \
+          cp -R build/icon.icon "$RUNNER_TEMP/Icon.icon"
+          xcrun actool "$RUNNER_TEMP/Icon.icon" \
             --compile "$RUNNER_TEMP/catalog" \
             --output-format human-readable-text \
             --notices \
