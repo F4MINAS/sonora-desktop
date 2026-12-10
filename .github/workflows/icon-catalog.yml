@@ -6,6 +6,10 @@
 # uploads it as an artifact. Commit that Assets.car as build/Assets.car so a
 # local build packages the same icon; run this workflow again whenever
 # build/icon.icon changes.
+#
+# Two runners compile the same file. Apple silicon runners are often short on
+# capacity, so the Intel one runs in parallel and the first catalog to finish
+# is the one to commit.
 name: Icon catalog
 
 on:
@@ -13,7 +17,7 @@ on:
 
 jobs:
   compile:
-    name: Compile icon
+    name: Compile icon (Apple silicon)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,5 +38,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: icon-catalog
+          path: ${{ runner.temp }}/catalog/Assets.car
+          if-no-files-found: error
+
+  compile-intel:
+    name: Compile icon (Intel)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcrun actool --version
+      - name: Compile Assets.car
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/catalog"
+          xcrun actool build/icon.icon \
+            --compile "$RUNNER_TEMP/catalog" \
+            --output-format human-readable-text \
+            --notices \
+            --warnings \
+            --output-partial-info-plist "$RUNNER_TEMP/catalog/partial.plist" \
+            --app-icon Icon \
+            --include-all-app-icons \
+            --platform macosx \
+            --minimum-deployment-target 11.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icon-catalog-intel
           path: ${{ runner.temp }}/catalog/Assets.car
           if-no-files-found: error
