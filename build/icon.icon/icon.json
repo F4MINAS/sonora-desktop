@@ -1,14 +1,8 @@
 {
-  "color-space-for-untagged-svg-colors": "srgb",
   "fill": {
     "solid": "srgb:0.14118,0.27843,0.96078,1.00000"
   },
   "fill-specializations": [
-    {
-      "value": {
-        "solid": "srgb:0.14118,0.27843,0.96078,1.00000"
-      }
-    },
     {
       "appearance": "dark",
       "value": {
@@ -17,23 +11,19 @@
     },
     {
       "appearance": "tinted",
-      "value": "automatic"
+      "value": {
+        "solid": "srgb:0.14118,0.27843,0.96078,1.00000"
+      }
     }
   ],
   "groups": [
     {
-      "name": "Bars",
       "layers": [
         {
           "name": "Bars",
-          "image-name": "bars.svg",
+          "image-name": "bars.png",
           "glass": false,
           "fill-specializations": [
-            {
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            },
             {
               "appearance": "dark",
               "value": {
@@ -42,7 +32,9 @@
             },
             {
               "appearance": "tinted",
-              "value": "automatic"
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
             }
           ]
         }
@@ -50,12 +42,14 @@
       "shadow": {
         "kind": "neutral",
         "opacity": 0.4
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
       }
     }
   ],
   "supported-platforms": {
-    "squares": [
-      "macOS"
-    ]
+    "squares": "shared"
   }
 }
