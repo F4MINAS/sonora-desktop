@@ -16,9 +16,13 @@
  * This hook also gives macOS 26 the icon's three appearances. A flat .icns
  * has one picture, so the system turns it almost black under the Dark and
  * Clear styles and the bars disappear. build/icon.icon is the layered Icon
- * Composer source; actool compiles it to Assets.car, and CFBundleIconName
- * makes macOS render Dark and Clear from those layers. actool ships only with
- * Xcode 26, so a machine without it still builds, with the flat icon.
+ * Composer source, and CFBundleIconName makes macOS render Dark and Clear from
+ * its compiled Assets.car.
+ *
+ * actool ships only with Xcode 26. A machine that has it compiles the catalog
+ * at build time; a machine without it packages the Assets.car committed in
+ * build/ (the Icon catalog workflow compiles that file). Neither one runs on
+ * an older macOS, where the flat .icns stays in use.
  */
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -36,17 +40,42 @@ function actoolVersion() {
   return match ? match[1].trim() : null;
 }
 
-/** Compile build/icon.icon into Assets.car when Xcode 26 can do it. */
+/** Copy a compiled catalog into the app and point the bundle at it. */
+function installCatalog(catalog, app) {
+  fs.copyFileSync(catalog, path.join(app, "Contents", "Resources", "Assets.car"));
+
+  const plist = path.join(app, "Contents", "Info.plist");
+  const set = spawnSync("/usr/libexec/PlistBuddy", [
+    "-c",
+    "Set :CFBundleIconName Icon",
+    plist,
+  ]);
+  if (set.status !== 0) {
+    execFileSync("/usr/libexec/PlistBuddy", [
+      "-c",
+      "Add :CFBundleIconName string Icon",
+      plist,
+    ]);
+  }
+}
+
+/** Compile build/icon.icon, or fall back to the committed catalog. */
 function addLayeredIcon(context, app) {
   const source = path.join(context.packager.projectDir, "build", "icon.icon");
   if (!fs.existsSync(source)) return;
 
   const version = actoolVersion();
   if (version == null || Number.parseInt(version, 10) < 26) {
-    console.log(
-      `Sonora: actool 26 is not installed (found ${version ?? "none"}); ` +
-        "packaging the flat icon only.",
-    );
+    const prebuilt = path.join(context.packager.projectDir, "build", "Assets.car");
+    if (!fs.existsSync(prebuilt)) {
+      console.log(
+        `Sonora: actool 26 is not installed (found ${version ?? "none"}) and ` +
+          "build/Assets.car is missing; packaging the flat icon only.",
+      );
+      return;
+    }
+    installCatalog(prebuilt, app);
+    console.log("Sonora: layered icon packaged from build/Assets.car.");
     return;
   }
 
@@ -83,21 +112,7 @@ function addLayeredIcon(context, app) {
     if (!fs.existsSync(catalog)) {
       throw new Error("actool ran but wrote no Assets.car");
     }
-    fs.copyFileSync(catalog, path.join(app, "Contents", "Resources", "Assets.car"));
-
-    const plist = path.join(app, "Contents", "Info.plist");
-    const set = spawnSync("/usr/libexec/PlistBuddy", [
-      "-c",
-      "Set :CFBundleIconName Icon",
-      plist,
-    ]);
-    if (set.status !== 0) {
-      execFileSync("/usr/libexec/PlistBuddy", [
-        "-c",
-        "Add :CFBundleIconName string Icon",
-        plist,
-      ]);
-    }
+    installCatalog(catalog, app);
     console.log(`Sonora: layered icon compiled with actool ${version}.`);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });

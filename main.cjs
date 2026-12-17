@@ -9,11 +9,27 @@
  * the moment it reaches the browser.
  *
  * The shell adds what a browser tab cannot: its own name and icon, a session
- * that survives restarts, and a rule that links leave for the system browser
- * instead of opening tabs nobody asked for.
+ * that survives restarts, a rule that links leave for the system browser
+ * instead of opening tabs nobody asked for, a tray that can pause or skip while
+ * the window is away, and updates from the same releases the installers come
+ * from.
  */
+const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, Menu, shell, session } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Notification,
+  Tray,
+  dialog,
+  ipcMain,
+  nativeImage,
+  powerSaveBlocker,
+  screen,
+  session,
+  shell,
+} = require("electron");
 
 const APP_URL = "https://sonora.kobaltdev.ltd";
 
@@ -44,7 +60,48 @@ const PARTITION = "persist:sonora";
 /** macOS and the browser agree on this ground colour; the first paint is it. */
 const BACKGROUND = "#08090d";
 
+/** How often a packaged app looks for a new release after launch. */
+const UPDATE_INTERVAL = 6 * 60 * 60 * 1000;
+
+/** For Mac copies that cannot replace themselves, where the new dmg lives. */
+const RELEASES_URL = "https://github.com/F4MINAS/sonora-desktop/releases";
+
 let mainWindow = null;
+let tray = null;
+let quitting = false;
+let closedWithVideo = false;
+let closeHintShown = false;
+let blockerId = null;
+let visibilityTimer = null;
+let windowHidden = null;
+let appHidden = false;
+let updateTimer = null;
+let updater;
+let checkingManually = false;
+let keepInBackground = true;
+let miniWindow = null;
+/** The larger "now playing" desktop widget, and whether the listener keeps it on. */
+let widgetWindow = null;
+let widgetOpen = false;
+/** The listener asked for the mini player (tray, menu, or the button in the page). */
+let miniOpen = false;
+/** Show it by itself while the main window is out of sight and a song is on. */
+let miniAuto = false;
+
+/** What the tray shows. The page reports it; the shell never invents a song. */
+const playback = {
+  title: "",
+  artist: "",
+  playing: false,
+  hasTrack: false,
+  fileAudio: false,
+  many: false,
+  /** For the mini player: the cover, and where the song was at `at`. */
+  cover: "",
+  position: 0,
+  duration: 0,
+  volume: 100,
+};
 
 function isAppUrl(raw) {
   try {
@@ -90,6 +147,511 @@ function prepareSession() {
   ses.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
 }
 
+/* ------------------------------------------------------------------ preferences */
+
+function preferencesPath() {
+  return path.join(app.getPath("userData"), "preferences.json");
+}
+
+function readPreferences() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(preferencesPath(), "utf8"));
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePreferences(patch) {
+  try {
+    fs.mkdirSync(path.dirname(preferencesPath()), { recursive: true });
+    fs.writeFileSync(
+      preferencesPath(),
+      JSON.stringify({ ...readPreferences(), ...patch }, null, 2),
+      "utf8",
+    );
+  } catch {
+    /* a read-only profile keeps this launch's choice */
+  }
+}
+
+
+/* ------------------------------------------------------------------ mini player */
+
+const MINI_SIZE = { width: 340, height: 124 };
+
+function miniState() {
+  return {
+    title: playback.title,
+    artist: playback.artist,
+    playing: playback.playing,
+    hasTrack: playback.hasTrack,
+    many: playback.many,
+    cover: playback.cover,
+    position: playback.position,
+    duration: playback.duration,
+    volume: playback.volume,
+  };
+}
+
+/** The two small windows (mini player, desktop widget) draw the same state. */
+function panels() {
+  return [miniWindow, widgetWindow].filter((win) => win && !win.isDestroyed());
+}
+
+function isPanel(sender) {
+  return panels().some((win) => win.webContents === sender);
+}
+
+function sendMiniState() {
+  for (const win of panels()) win.webContents.send("sonora:mini-state", miniState());
+}
+
+/** Where the mini player last sat, if that spot is still on a screen. */
+function miniPosition() {
+  const saved = readPreferences().miniBounds;
+  const displays = screen.getAllDisplays();
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+    const onScreen = displays.some((d) => {
+      const b = d.workArea;
+      return saved.x >= b.x - 20 && saved.y >= b.y - 20 && saved.x <= b.x + b.width - 80 && saved.y <= b.y + b.height - 40;
+    });
+    if (onScreen) return { x: Math.round(saved.x), y: Math.round(saved.y) };
+  }
+  const area = screen.getPrimaryDisplay().workArea;
+  return { x: area.x + area.width - MINI_SIZE.width - 24, y: area.y + area.height - MINI_SIZE.height - 24 };
+}
+
+function createMini() {
+  if (miniWindow && !miniWindow.isDestroyed()) return;
+  const { x, y } = miniPosition();
+  const win = new BrowserWindow({
+    ...MINI_SIZE,
+    x,
+    y,
+    useContentSize: true,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    minimizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: true,
+    show: false,
+    title: "Sonora mini player",
+    webPreferences: {
+      preload: path.join(__dirname, "mini-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+  miniWindow = win;
+  // Above full-screen apps and on every desktop, like a widget.
+  win.setAlwaysOnTop(true, "floating");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.once("ready-to-show", () => {
+    if (!win.isDestroyed()) win.showInactive();
+  });
+  win.on("moved", () => {
+    if (win.isDestroyed()) return;
+    const [bx, by] = win.getPosition();
+    writePreferences({ miniBounds: { x: bx, y: by } });
+  });
+  win.on("closed", () => {
+    if (miniWindow === win) miniWindow = null;
+    refreshTray();
+    publishMini();
+  });
+  void win.loadFile(path.join(__dirname, "mini", "mini.html"));
+}
+
+/** The page's button and the menus follow this: whether the mini player is open. */
+function publishMini() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send("sonora:mini", !!miniWindow && !miniWindow.isDestroyed());
+}
+
+/** Open or close the mini player to match what the listener asked for. */
+function syncMini() {
+  const hiddenNow = windowHidden === true || !mainWindow || mainWindow.isDestroyed();
+  const wanted = miniOpen || (miniAuto && hiddenNow && playback.hasTrack);
+  const open = !!miniWindow && !miniWindow.isDestroyed();
+  if (wanted && !open) createMini();
+  else if (!wanted && open) miniWindow.close();
+  const widgetNow = !!widgetWindow && !widgetWindow.isDestroyed();
+  if (widgetOpen && !widgetNow) createWidget();
+  else if (!widgetOpen && widgetNow) widgetWindow.close();
+  publishMini();
+}
+
+function createWidget() {
+  if (widgetWindow && !widgetWindow.isDestroyed()) return;
+  const size = { width: 560, height: 250 };
+  const saved = readPreferences().widgetBounds;
+  const area = screen.getPrimaryDisplay().workArea;
+  const onScreen =
+    saved &&
+    Number.isFinite(saved.x) &&
+    Number.isFinite(saved.y) &&
+    screen.getAllDisplays().some((d) => {
+      const b = d.workArea;
+      return saved.x >= b.x - 20 && saved.y >= b.y - 20 && saved.x <= b.x + b.width - 80 && saved.y <= b.y + b.height - 40;
+    });
+  const win = new BrowserWindow({
+    ...size,
+    x: onScreen ? Math.round(saved.x) : area.x + 40,
+    y: onScreen ? Math.round(saved.y) : area.y + 40,
+    useContentSize: true,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    minimizable: false,
+    skipTaskbar: true,
+    hasShadow: true,
+    show: false,
+    title: "Sonora desktop widget",
+    webPreferences: {
+      preload: path.join(__dirname, "mini-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+  widgetWindow = win;
+  // A widget lives on the desktop, on every space, and does not float over other apps.
+  win.setVisibleOnAllWorkspaces(true);
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.once("ready-to-show", () => {
+    if (!win.isDestroyed()) win.showInactive();
+  });
+  win.on("moved", () => {
+    if (win.isDestroyed()) return;
+    const [bx, by] = win.getPosition();
+    writePreferences({ widgetBounds: { x: bx, y: by } });
+  });
+  win.on("closed", () => {
+    if (widgetWindow === win) widgetWindow = null;
+    refreshTray();
+    publishMini();
+  });
+  void win.loadFile(path.join(__dirname, "mini", "widget.html"));
+}
+
+function setWidgetOpen(next) {
+  widgetOpen = next;
+  writePreferences({ widgetOpen: next });
+  syncMini();
+  refreshTray();
+}
+
+function setMiniOpen(next) {
+  miniOpen = next;
+  writePreferences({ miniOpen: next });
+  syncMini();
+  refreshTray();
+}
+
+function setMiniAuto(next) {
+  miniAuto = next;
+  writePreferences({ miniAuto: next });
+  syncMini();
+  refreshTray();
+}
+
+/* ------------------------------------------------------------------------- tray */
+
+function trayIcon() {
+  if (process.platform === "darwin") {
+    const icon = nativeImage.createFromPath(path.join(__dirname, "assets", "trayTemplate.png"));
+    icon.setTemplateImage(true);
+    return icon;
+  }
+  return nativeImage.createFromPath(path.join(__dirname, "assets", "tray.png"));
+}
+
+function traySong() {
+  if (!playback.title) return "Nothing playing";
+  const words = playback.artist ? `${playback.title} — ${playback.artist}` : playback.title;
+  if (!playback.hasTrack) return `Last played — ${playback.title}`;
+  return playback.playing ? words : `Paused — ${words}`;
+}
+
+function sendCommand(command) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send("sonora:command", command);
+}
+
+/**
+ * Tell the page whether it is out of sight. The page keeps a hidden app on
+ * songs that play from a file, so the shell's own idea of hidden is what it
+ * must use: background playback can leave the Page Visibility API reporting
+ * a hidden window as visible.
+ *
+ * `force` sends the state even when it has not changed, which is what a page
+ * that has just loaded needs.
+ */
+function publishWindowHidden(force = false) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const hidden = appHidden || !mainWindow.isVisible() || mainWindow.isMinimized();
+  if (!force && hidden === windowHidden) return;
+  windowHidden = hidden;
+  mainWindow.webContents.send("sonora:window", hidden);
+  syncMini();
+}
+
+/**
+ * macOS does not always emit the window's `hide` event for `win.hide()`, so
+ * the state is also checked on a short timer. Half a second is quick enough
+ * for a tray press and keeps the main process effectively idle.
+ */
+function watchWindowVisibility() {
+  if (visibilityTimer) clearInterval(visibilityTimer);
+  visibilityTimer = setInterval(() => publishWindowHidden(), 500);
+}
+
+function showWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (!SMOKE_TEST) createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function setKeepInBackground(next) {
+  keepInBackground = next;
+  writePreferences({ keepInBackground: next });
+  refreshTray();
+}
+
+function refreshTray() {
+  if (!tray) return;
+  tray.setToolTip(`Sonora · ${traySong()}`);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: traySong(), enabled: false },
+      { type: "separator" },
+      { label: "Show Sonora", click: showWindow },
+      {
+        label: playback.playing ? "Pause" : "Play",
+        enabled: playback.hasTrack,
+        click: () => sendCommand("toggle"),
+      },
+      { label: "Next", enabled: playback.hasTrack && playback.many, click: () => sendCommand("next") },
+      {
+        label: "Previous",
+        enabled: playback.hasTrack && playback.many,
+        click: () => sendCommand("prev"),
+      },
+      { type: "separator" },
+      {
+        label: "Mini player",
+        type: "checkbox",
+        checked: miniOpen,
+        accelerator: "CommandOrControl+Shift+M",
+        click: (item) => setMiniOpen(item.checked),
+      },
+      {
+        label: "Desktop widget",
+        type: "checkbox",
+        checked: widgetOpen,
+        click: (item) => setWidgetOpen(item.checked),
+      },
+      {
+        label: "Show the mini player when the window is hidden",
+        type: "checkbox",
+        checked: miniAuto,
+        click: (item) => setMiniAuto(item.checked),
+      },
+      { type: "separator" },
+      {
+        label: "Keep playing when the window is closed",
+        type: "checkbox",
+        checked: keepInBackground,
+        click: (item) => setKeepInBackground(item.checked),
+      },
+      { label: "Check for Updates…", click: () => checkForUpdates(true) },
+      { type: "separator" },
+      { label: "Quit Sonora", click: quitApp },
+    ]),
+  );
+}
+
+function createTray() {
+  if (tray) return;
+  try {
+    tray = new Tray(trayIcon());
+    tray.setToolTip("Sonora");
+    refreshTray();
+    if (process.platform !== "darwin") tray.on("click", showWindow);
+    tray.on("double-click", showWindow);
+  } catch {
+    // A desktop without a tray (some bare Linux sessions) still gets the app;
+    // closing the window then keeps the old quit behaviour.
+    tray = null;
+  }
+}
+
+function syncBlocker() {
+  const wanted = playback.playing && !!mainWindow && !mainWindow.isVisible();
+  if (wanted && blockerId === null) {
+    blockerId = powerSaveBlocker.start("prevent-app-suspension");
+  } else if (!wanted && blockerId !== null) {
+    powerSaveBlocker.stop(blockerId);
+    blockerId = null;
+  }
+}
+
+function quitApp() {
+  quitting = true;
+  app.quit();
+}
+
+/* ---------------------------------------------------------------------- updates */
+
+function getUpdater() {
+  if (updater !== undefined) return updater;
+  try {
+    updater = require("electron-updater").autoUpdater;
+  } catch {
+    updater = null;
+  }
+  return updater;
+}
+
+/**
+ * macOS only replaces an app in place when it is signed with a Developer ID.
+ * The build hook writes this marker when a real certificate is configured; an
+ * ad-hoc copy sends people to the download page instead of downloading an
+ * update it cannot install.
+ */
+function updatesSelfInstall() {
+  if (process.platform !== "darwin") return true;
+  return fs.existsSync(path.join(process.resourcesPath, "update-capable"));
+}
+
+function setupUpdater() {
+  if (!app.isPackaged || !updatesSelfInstall()) return;
+  const auto = getUpdater();
+  if (!auto) return;
+
+  auto.autoDownload = true;
+  auto.autoInstallOnAppQuit = true;
+
+  auto.on("error", (error) => {
+    if (!checkingManually) return;
+    checkingManually = false;
+    void dialog.showMessageBox({
+      type: "warning",
+      message: "Couldn’t check for updates",
+      detail: String(error?.message ?? error),
+    });
+  });
+
+  auto.on("update-available", (info) => {
+    if (!checkingManually) return;
+    checkingManually = false;
+    void dialog.showMessageBox({
+      type: "info",
+      message: `Sonora ${info.version} is downloading`,
+      detail: "You’ll be asked to restart when it’s ready.",
+    });
+  });
+
+  auto.on("update-not-available", () => {
+    if (!checkingManually) return;
+    checkingManually = false;
+    void dialog.showMessageBox({
+      type: "info",
+      message: "Sonora is up to date",
+      detail: `Version ${app.getVersion()} is the latest.`,
+    });
+  });
+
+  auto.on("update-downloaded", (info) => {
+    checkingManually = false;
+    void dialog
+      .showMessageBox({
+        type: "info",
+        buttons: ["Restart now", "Later"],
+        defaultId: 0,
+        cancelId: 1,
+        message: `Sonora ${info.version} is ready`,
+        detail: "Restart to use the new version.",
+      })
+      .then(({ response }) => {
+        if (response !== 0) return;
+        quitting = true;
+        auto.quitAndInstall();
+      });
+  });
+
+  const check = () => void auto.checkForUpdates().catch(() => {});
+  setTimeout(check, 12_000);
+  updateTimer = setInterval(check, UPDATE_INTERVAL);
+}
+
+function checkForUpdates(manual) {
+  if (!app.isPackaged) {
+    if (manual) {
+      void dialog.showMessageBox({
+        type: "info",
+        message: "Updates come with the installed app",
+        detail: "This copy runs from source, so there is nothing to update.",
+      });
+    }
+    return;
+  }
+  if (!updatesSelfInstall()) {
+    if (manual) {
+      void dialog
+        .showMessageBox({
+          type: "info",
+          buttons: ["Open the download page", "Close"],
+          defaultId: 0,
+          cancelId: 1,
+          message: "This Mac build updates from the download page",
+          detail:
+            "It is not signed with a Developer ID, so macOS cannot replace it in place. Download the latest dmg from GitHub Releases and install it over this copy.",
+        })
+        .then(({ response }) => {
+          if (response === 0) void shell.openExternal(`${RELEASES_URL}/latest`);
+        });
+    }
+    return;
+  }
+  const auto = getUpdater();
+  if (!auto) {
+    if (manual) {
+      dialog.showErrorBox("Updates unavailable", "This build does not include the updater.");
+    }
+    return;
+  }
+  checkingManually = manual;
+  void auto.checkForUpdates().catch((error) => {
+    if (!manual) return;
+    checkingManually = false;
+    dialog.showErrorBox("Couldn’t check for updates", String(error?.message ?? error));
+  });
+}
+
+/* ----------------------------------------------------------------------- window */
+
 /**
  * The server is unreachable: the service worker could not answer either.
  * A local page keeps the window from being blank and offers another try; its
@@ -102,6 +664,7 @@ function showOffline(win) {
 }
 
 function createWindow() {
+  closedWithVideo = false;
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -109,17 +672,33 @@ function createWindow() {
     minHeight: 600,
     title: "Sonora",
     backgroundColor: BACKGROUND,
+    // The page draws its own bar on macOS: a full-width strip with the three
+    // native traffic lights over its left edge. Windows and Linux keep the
+    // system frame.
+    ...(process.platform === "darwin"
+      ? {
+          titleBarStyle: "hiddenInset",
+          // The page's bar is 46px high; a traffic light is 12px.
+          trafficLightPosition: { x: 20, y: 17 },
+        }
+      : {}),
     show: false,
     webPreferences: {
       partition: PARTITION,
+      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
       spellcheck: false,
+      // A hidden window is still a playing one: Chromium must not slow the
+      // frame's timers or the position saver down to once a minute.
+      backgroundThrottling: false,
     },
   });
   mainWindow = win;
+  windowHidden = null;
+  watchWindowVisibility();
 
   if (SMOKE_TEST) {
     const timer = setTimeout(() => {
@@ -133,7 +712,8 @@ function createWindow() {
           clearTimeout(timer);
           const text = String(heading).trim();
           console.log(`sonora smoke: ${text || "empty page"}`);
-          app.exit(text ? 0 : 1);
+          if (text) runMiniSmokeTest();
+          else app.exit(1);
         })
         .catch((error) => {
           clearTimeout(timer);
@@ -174,8 +754,89 @@ function createWindow() {
     },
   );
 
+  /* Windows shutdown or logoff is not a click on the close button: never hide
+     into the tray while the session is ending. */
+  win.on("query-session-end", () => {
+    quitting = true;
+  });
+  win.on("session-end", () => {
+    quitting = true;
+  });
+
+  /* Closing the window is putting it away, not quitting, while the tray holds
+     the app. Quitting comes from the tray or the app menu. YouTube's hidden-
+     window playback is not promised, so any YouTube track lets the close
+     happen, paused or not. */
+  win.on("close", (event) => {
+    if (quitting || !keepInBackground || !tray) return;
+    if (playback.hasTrack && !playback.fileAudio) {
+      // A closed video window cannot keep playing, even while paused: the tray
+      // must not be able to resume it. Let the close happen; on Windows and
+      // Linux the app follows the last window instead of leaving a tray.
+      closedWithVideo = true;
+      return;
+    }
+    event.preventDefault();
+    win.hide();
+    if (!closeHintShown && playback.playing && Notification.isSupported()) {
+      closeHintShown = true;
+      try {
+        new Notification({
+          title: "Sonora is still playing",
+          body: `Open it again or quit from the ${
+            process.platform === "darwin" ? "menu bar" : "tray"
+          }.`,
+          silent: true,
+        }).show();
+      } catch {
+        /* notifications are off in system settings */
+      }
+    }
+  });
+
+  win.on("show", () => {
+    refreshTray();
+    syncBlocker();
+    publishWindowHidden();
+  });
+  win.on("hide", () => {
+    refreshTray();
+    syncBlocker();
+    publishWindowHidden();
+  });
+  win.on("minimize", publishWindowHidden);
+  win.on("restore", publishWindowHidden);
+  const sendFullScreen = () => {
+    if (win.isDestroyed()) return;
+    win.webContents.send("sonora:fullscreen", win.isFullScreen());
+  };
+  win.on("enter-full-screen", sendFullScreen);
+  win.on("leave-full-screen", sendFullScreen);
+  win.webContents.on("did-finish-load", () => {
+    publishWindowHidden(true);
+    sendFullScreen();
+  });
+
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
+    if (visibilityTimer) {
+      clearInterval(visibilityTimer);
+      visibilityTimer = null;
+    }
+    windowHidden = null;
+    playback.title = "";
+    playback.artist = "";
+    playback.playing = false;
+    playback.hasTrack = false;
+    playback.fileAudio = false;
+    playback.many = false;
+    playback.cover = "";
+    playback.position = 0;
+    playback.duration = 0;
+    refreshTray();
+    syncBlocker();
+    sendMiniState();
+    syncMini();
   });
 
   void win.loadURL(APP_URL);
@@ -189,7 +850,22 @@ function installMenu() {
   }
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: "appMenu" },
+      {
+        label: app.name,
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          { label: "Check for Updates…", click: () => checkForUpdates(true) },
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
       { role: "editMenu" },
       {
         label: "View",
@@ -202,6 +878,20 @@ function installMenu() {
           { role: "zoomOut" },
           { type: "separator" },
           { role: "togglefullscreen" },
+          { type: "separator" },
+          {
+            label: "Mini Player",
+            type: "checkbox",
+            accelerator: "CommandOrControl+Shift+M",
+            checked: miniOpen,
+            click: (item) => setMiniOpen(item.checked),
+          },
+          {
+            label: "Desktop Widget",
+            type: "checkbox",
+            checked: widgetOpen,
+            click: (item) => setWidgetOpen(item.checked),
+          },
         ],
       },
       { role: "windowMenu" },
@@ -209,20 +899,123 @@ function installMenu() {
   );
 }
 
+/**
+ * CI proof that the mini player's page loads and draws: open it, feed it a song
+ * and exit once it has painted. Only runs with --smoke-test.
+ */
+function runMiniSmokeTest() {
+  setTimeout(() => {
+    console.error("sonora smoke: the mini player did not load");
+    app.exit(2);
+  }, 15000).unref();
+  {
+    createMini();
+    const win = miniWindow;
+    if (!win) return app.exit(2);
+    win.webContents.on("did-finish-load", () => {
+      playback.title = "Smoke test song";
+      playback.artist = "Sonora";
+      playback.hasTrack = true;
+      playback.many = true;
+      playback.playing = true;
+      playback.duration = 200;
+      sendMiniState();
+      win.webContents
+        .executeJavaScript('document.getElementById("title").textContent')
+        .then((text) => {
+          console.log("mini-smoke-title:" + text);
+          if (text !== "Smoke test song") return app.exit(3);
+          createWidget();
+          const panel = widgetWindow;
+          if (!panel) return app.exit(5);
+          panel.webContents.on("did-finish-load", () => {
+            sendMiniState();
+            setTimeout(() => {
+              panel.webContents
+                .executeJavaScript('document.getElementById("song").textContent')
+                .then((song) => {
+                  console.log("widget-smoke-song:" + song);
+                  app.exit(song === "Smoke test song" ? 0 : 6);
+                })
+                .catch(() => app.exit(7));
+            }, 400);
+          });
+        })
+        .catch(() => app.exit(4));
+    });
+  }
+}
+
+/* -------------------------------------------------------------------- lifecycle */
+
 app.setName("Sonora");
 
 if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  });
+  app.on("second-instance", showWindow);
 
   app.on("web-contents-created", (_event, contents) => {
     // The page has no business putting a browser inside the app.
     contents.on("will-attach-webview", (event) => event.preventDefault());
+  });
+
+  /* The page says what the tray should show. Only the main window may. */
+  ipcMain.on("sonora:state", (event, state) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return;
+    const clean = (value) => (typeof value === "string" ? value.slice(0, 160) : "");
+    playback.title = clean(state?.title);
+    playback.artist = clean(state?.artist);
+    playback.playing = state?.playing === true;
+    playback.hasTrack = state?.hasTrack === true;
+    playback.fileAudio = state?.fileAudio === true;
+    playback.many = state?.many === true;
+    // Only an https picture: the mini player draws it, and must not load anything else.
+    playback.cover =
+      typeof state?.cover === "string" && /^https:\/\//.test(state.cover) ? state.cover.slice(0, 600) : "";
+    const num = (value) => (Number.isFinite(value) && value >= 0 ? Math.min(value, 86400) : 0);
+    playback.position = num(state?.position);
+    playback.duration = num(state?.duration);
+    playback.volume = Number.isFinite(state?.volume) ? Math.max(0, Math.min(100, state.volume)) : 100;
+    refreshTray();
+    syncBlocker();
+    sendMiniState();
+    syncMini();
+  });
+
+  /* The mini player's buttons are the tray's buttons. Only it may send them. */
+  ipcMain.on("sonora:mini-ready", (event) => {
+    if (isPanel(event.sender)) sendMiniState();
+  });
+  /* The desktop widget's seek and volume sliders. */
+  ipcMain.on("sonora:mini-control", (event, control) => {
+    if (!isPanel(event.sender) || !mainWindow || mainWindow.isDestroyed()) return;
+    const value = Number(control?.value);
+    if (!Number.isFinite(value)) return;
+    if (control.kind === "seek" || control.kind === "volume") {
+      mainWindow.webContents.send("sonora:control", { kind: control.kind, value });
+    }
+  });
+  ipcMain.on("sonora:mini-command", (event, command) => {
+    if (!isPanel(event.sender)) return;
+    if (command === "toggle" || command === "next" || command === "prev") sendCommand(command);
+  });
+  ipcMain.on("sonora:mini-show-main", (event) => {
+    if (isPanel(event.sender)) showWindow();
+  });
+  ipcMain.on("sonora:mini-close", (event) => {
+    if (!isPanel(event.sender)) return;
+    // Closing from the widget closes the widget; from the mini player, the mini player.
+    if (widgetWindow && !widgetWindow.isDestroyed() && event.sender === widgetWindow.webContents) setWidgetOpen(false);
+    else setMiniOpen(false);
+  });
+  /* The page's own "mini player" button. */
+  ipcMain.on("sonora:mini-toggle", (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return;
+    setMiniOpen(!(miniWindow && !miniWindow.isDestroyed()));
+  });
+  ipcMain.on("sonora:mini-ask", (event) => {
+    if (mainWindow && event.sender === mainWindow.webContents) publishMini();
   });
 
   app.whenReady().then(() => {
@@ -232,16 +1025,53 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
       applicationVersion: app.getVersion(),
       copyright: "Your library, playlists and full songs.",
     });
+    keepInBackground = readPreferences().keepInBackground !== false;
+    miniOpen = readPreferences().miniOpen === true;
+    miniAuto = readPreferences().miniAuto === true;
+    widgetOpen = readPreferences().widgetOpen === true;
     prepareSession();
     installMenu();
     createWindow();
+    if (!SMOKE_TEST) {
+      createTray();
+      setupUpdater();
+      syncMini();
+    }
 
-    app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    app.on("activate", showWindow);
+    // Hiding the whole app (Cmd+H) is another way to leave the window.
+    app.on("hide", () => {
+      appHidden = true;
+      publishWindowHidden(true);
+    });
+    app.on("show", () => {
+      appHidden = false;
+      publishWindowHidden(true);
     });
   });
 
+  app.on("before-quit", () => {
+    quitting = true;
+    if (updateTimer) clearInterval(updateTimer);
+    if (visibilityTimer) clearInterval(visibilityTimer);
+    visibilityTimer = null;
+    if (blockerId !== null) {
+      powerSaveBlocker.stop(blockerId);
+      blockerId = null;
+    }
+  });
+
   app.on("window-all-closed", () => {
+    // A video that was playing closed with its window, so the tray has nothing
+    // to keep alive on Windows and Linux. File-backed audio hides instead and
+    // never reaches this point.
+    if (closedWithVideo) {
+      if (process.platform !== "darwin") app.quit();
+      return;
+    }
+    // The tray keeps file-backed sound alive; without one, closing still means
+    // closing on Windows and Linux.
+    if (keepInBackground && tray) return;
     if (process.platform !== "darwin") app.quit();
   });
 }

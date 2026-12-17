@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src https: data:; style-src 'self'; script-src 'self'"
+    />
+    <title>Sonora desktop widget</title>
+    <link rel="stylesheet" href="widget.css" />
+  </head>
+  <body>
+    <main class="widget" id="widget" data-empty="true">
+      <img class="cover" id="cover" alt="" draggable="false" />
+      <section class="side">
+        <header>
+          <h2>NOW PLAYING</h2>
+          <button id="open" type="button" aria-label="Open Sonora" title="Open Sonora">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 8l6 6-1.4 1.4L12 10.8l-4.6 4.6L6 14z" /></svg>
+          </button>
+        </header>
+        <p class="song" id="song">Nothing playing</p>
+        <p class="artist" id="artist">Pick a song in Sonora</p>
+        <input id="seek" class="range" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+        <div class="times"><span id="elapsed">0:00</span><span id="remaining">0:00</span></div>
+        <div class="row">
+          <button id="prev" type="button" aria-label="Previous song">
+            <svg viewBox="0 0 24 24" width="30" height="30"><path fill="currentColor" d="M11 6v12l-8.5-6zM21 6v12l-8.5-6z" /></svg>
+          </button>
+          <button id="toggle" type="button" aria-label="Play">
+            <svg id="icon-play" viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M7 4.5v15l13-7.5z" /></svg>
+            <svg id="icon-pause" viewBox="0 0 24 24" width="34" height="34" hidden><path fill="currentColor" d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z" /></svg>
+          </button>
+          <button id="next" type="button" aria-label="Next song">
+            <svg viewBox="0 0 24 24" width="30" height="30"><path fill="currentColor" d="M13 6v12l8.5-6zM3 6v12l8.5-6z" /></svg>
+          </button>
+        </div>
+        <div class="volume">
+          <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9z" /></svg>
+          <input id="volume" class="range" type="range" min="0" max="100" value="100" aria-label="Volume" />
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
+        </div>
+      </section>
+    </main>
+    <script src="widget.js"></script>
+  </body>
+</html>

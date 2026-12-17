@@ -12,13 +12,24 @@ toolsets:
   appimage: "1.0.3"
 
 directories:
+  # CI builds into out/ on a runner outside /Applications. Local npm scripts
+  # override this to ~/Library/Developer/sonora-builds (see scripts/build.cjs).
   output: out
   buildResources: build
 
 files:
   - main.cjs
+  - preload.cjs
+  - mini-preload.cjs
+  - mini/**/*
   - offline.html
   - package.json
+  - assets/tray*.png
+
+# A Sonora.app inside /Applications is an app macOS lists as installed, so
+# building both architectures there showed two Sonoras. Refuse that output
+# directory before anything is staged; local builds write outside it.
+beforePack: scripts/guard-output.cjs
 
 # Without a Developer ID certificate electron-builder signs nothing, leaving
 # the bundle's linker signature stale. This re-signs it ad-hoc; a real
@@ -32,6 +43,9 @@ mac:
   darkModeSupport: true
   hardenedRuntime: true
   gatekeeperAssess: false
+  # Actives only when Apple's credentials are in the environment; without
+  # them electron-builder skips notarisation and the build stays ad-hoc signed.
+  notarize: true
   target:
     - target: dmg
       arch:

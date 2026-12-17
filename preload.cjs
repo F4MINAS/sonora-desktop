@@ -1,0 +1,121 @@
+/**
+ * The page's one bridge to the shell.
+ *
+ * It exposes only what the tray needs — the song's words, whether it is
+ * playing, and the three buttons — and nothing else. The page still has no Node
+ * and no Electron: `contextIsolation` and `sandbox` stay on.
+ */
+const { contextBridge, ipcRenderer } = require("electron");
+
+const clean = (value) => (typeof value === "string" ? value.slice(0, 160) : "");
+
+/* The shell's latest window state is kept here, not in the page: a page that
+   asks after the window was hidden still has to be told. */
+const windowWatchers = new Set();
+let windowHidden = false;
+
+ipcRenderer.on("sonora:window", (_event, hidden) => {
+  windowHidden = hidden === true;
+  for (const watcher of windowWatchers) watcher(windowHidden);
+});
+
+/* The page's window bar tightens its left inset in full screen, where macOS
+   hides the traffic lights. */
+const fullScreenWatchers = new Set();
+let fullScreen = false;
+
+ipcRenderer.on("sonora:fullscreen", (_event, value) => {
+  fullScreen = value === true;
+  for (const watcher of fullScreenWatchers) watcher(fullScreen);
+});
+
+/* The desktop widget's sliders: seek and volume, sent by the shell. */
+const controlWatchers = new Set();
+ipcRenderer.on("sonora:control", (_event, control) => {
+  if (!control || (control.kind !== "seek" && control.kind !== "volume") || !Number.isFinite(control.value)) return;
+  for (const watcher of controlWatchers) watcher(control);
+});
+
+/* Whether the mini player is open, so the page's button can say so. */
+const miniWatchers = new Set();
+let miniOpenNow = false;
+ipcRenderer.on("sonora:mini", (_event, open) => {
+  miniOpenNow = open === true;
+  for (const watcher of miniWatchers) watcher(miniOpenNow);
+});
+
+contextBridge.exposeInMainWorld("sonoraDesktop", {
+  /** The small floating player: open it or close it, and follow whether it is open. */
+  miniPlayer: {
+    toggle: () => ipcRenderer.send("sonora:mini-toggle"),
+    onChange: (listener) => {
+      if (typeof listener !== "function") return () => {};
+      miniWatchers.add(listener);
+      listener(miniOpenNow);
+      ipcRenderer.send("sonora:mini-ask");
+      return () => {
+        miniWatchers.delete(listener);
+      };
+    },
+  },
+
+  platform: process.platform,
+
+  /** macOS only: the page draws the window bar. */
+  titleBar: process.platform === "darwin" ? "mac" : null,
+
+  /** What the tray says, and whether its player buttons can be pressed. */
+  report: (state) =>
+    ipcRenderer.send("sonora:state", {
+      title: clean(state?.title),
+      artist: clean(state?.artist),
+      playing: state?.playing === true,
+      hasTrack: state?.hasTrack === true,
+      fileAudio: state?.fileAudio === true,
+      many: state?.many === true,
+      cover: typeof state?.cover === "string" ? state.cover.slice(0, 600) : "",
+      position: Number.isFinite(state?.position) ? state.position : 0,
+      duration: Number.isFinite(state?.duration) ? state.duration : 0,
+      volume: Number.isFinite(state?.volume) ? state.volume : 100,
+    }),
+
+  /** Seek and volume from the desktop widget. Returns its own unsubscribe. */
+  onControl: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    controlWatchers.add(listener);
+    return () => {
+      controlWatchers.delete(listener);
+    };
+  },
+
+  /** The tray's Play/Pause, Next and Previous. Returns its own unsubscribe. */
+  onCommand: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, command) => {
+      if (command === "toggle" || command === "next" || command === "prev") listener(command);
+    };
+    ipcRenderer.on("sonora:command", wrapped);
+    return () => ipcRenderer.removeListener("sonora:command", wrapped);
+  },
+
+  /** Whether the window is hidden to the tray or minimised. */
+  onWindowHidden: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    windowWatchers.add(listener);
+    // A window hidden before the page asked still says so.
+    listener(windowHidden);
+    return () => {
+      windowWatchers.delete(listener);
+    };
+  },
+
+  /** Whether the window is in macOS full screen. */
+  onFullScreen: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    fullScreenWatchers.add(listener);
+    listener(fullScreen);
+    return () => {
+      fullScreenWatchers.delete(listener);
+    };
+  },
+});

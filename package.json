@@ -1,7 +1,7 @@
 {
   "name": "sonora-desktop",
   "productName": "Sonora",
-  "version": "0.1.4",
+  "version": "0.2.1",
   "description": "Sonora for the desktop: your library, playlists and full songs.",
   "desktopName": "Sonora",
   "main": "main.cjs",
@@ -18,15 +18,19 @@
   "scripts": {
     "start": "electron .",
     "icons": "node scripts/make-icon.cjs",
-    "pack": "npm run icons && electron-builder --dir",
-    "dist": "npm run icons && electron-builder",
-    "dist:mac": "npm run icons && electron-builder --mac",
-    "dist:win": "npm run icons && electron-builder --win",
-    "dist:linux": "npm run icons && electron-builder --linux"
+    "pack": "npm run icons && node scripts/build.cjs --dir",
+    "dist": "npm run icons && node scripts/build.cjs",
+    "dist:mac": "npm run icons && node scripts/build.cjs --mac",
+    "dist:win": "npm run icons && node scripts/build.cjs --win",
+    "dist:linux": "npm run icons && node scripts/build.cjs --linux",
+    "release": "npm run icons && node scripts/build.cjs --publish always"
   },
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "sharp": "0.34.5"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
