@@ -25,16 +25,23 @@ jobs:
             artifacts: |
               out/*.dmg
               out/*.zip
+              out/latest*.yml
+              out/*.blockmap
           - name: Windows
             os: windows-latest
             target: --win
-            artifacts: out/*.exe
+            artifacts: |
+              out/*.exe
+              out/latest*.yml
+              out/*.blockmap
           - name: Linux
             os: ubuntu-24.04
             target: --linux
             artifacts: |
               out/*.AppImage
               out/*.deb
+              out/latest*.yml
+              out/*.blockmap
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,6 +55,14 @@ jobs:
       # tries to upload from every job because the build started on a tag, and
       # fails without GH_TOKEN.
       - name: Build installers
+        env:
+          # A Developer ID signs and notarises the Mac build; without the
+          # secret the build is ad-hoc signed and still opens after approval.
+          CSC_LINK: ${{ matrix.name == 'macOS' && secrets.CSC_LINK || matrix.name == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.name == 'macOS' && secrets.CSC_KEY_PASSWORD || matrix.name == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.name == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.name == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: npx electron-builder ${{ matrix.target }} --publish never
       # --smoke-test is the shell's own flag: it renders the bundled offline
       # page and exits 0, so the check never depends on production.
@@ -111,14 +126,13 @@ jobs:
           name: ${{ matrix.artifact }}
           path: artifacts
       # apt runs postinst, which sets up the desktop entry, the sandbox and the
-      # AppArmor profile. The binary is sonora-desktop because electron-builder
-      # takes the executable name from package.json's name, not productName.
+      # AppArmor profile. No display on the runner, so run under xvfb.
       - name: Smoke test (deb)
         if: matrix.name == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y ./artifacts/*.deb
-          timeout 90s xvfb-run -a sonora-desktop --smoke-test
+          timeout 90s xvfb-run -a sonora --smoke-test
       - name: Smoke test (installer)
         if: matrix.name == 'Windows'
         shell: pwsh
@@ -147,17 +161,19 @@ jobs:
         with:
           files: artifacts/*
           body: |
-            Installers for macOS, Windows and Linux. Each installer contains the
-            whole app; there is no separate download.
+            Installers for macOS, Windows and Linux. The `.yml` files beside
+            them are what the installed app reads to update itself.
 
-            **macOS** — requires macOS 13 Ventura or newer. Open the dmg and drag
-            Sonora into Applications. The build is not notarized, so the first
-            launch needs **System Settings → Privacy & Security → Open Anyway**
-            (or run `xattr -dr com.apple.quarantine /Applications/Sonora.app`).
+            **macOS** — open the dmg and drag Sonora into Applications. A build
+            signed with the project's Developer ID opens normally and updates
+            itself; an ad-hoc build is not notarized, so its first launch needs
+            **System Settings → Privacy & Security → Open Anyway** (or run
+            `xattr -dr com.apple.quarantine /Applications/Sonora.app`).
             Apple silicon: the arm64 dmg. Intel: the x64 dmg.
 
-            **Windows** — run the installer. SmartScreen may warn; choose
-            **More info → Run anyway**.
+            **Windows** — run the installer. A signed build updates quietly; an
+            unsigned one may show SmartScreen the first time (choose **More
+            info → Run anyway**).
 
             **Linux** — make the AppImage executable and run it, or install the
             deb with `sudo apt install ./Sonora-*.deb`. The AppImage carries its
