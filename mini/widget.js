@@ -3,6 +3,9 @@
 const $ = (id) => document.getElementById(id);
 let state = null;
 let dragging = false;
+/* A transparent pixel, so an empty or failed cover shows the box's gradient
+   and never a broken-image edge. */
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 const clock = (seconds) => {
   const total = Math.max(0, Math.round(seconds));
@@ -23,13 +26,13 @@ function draw() {
   if (state && state.cover) {
     if ($("cover").getAttribute("src") !== state.cover) $("cover").setAttribute("src", state.cover);
   } else {
-    $("cover").removeAttribute("src");
+    $("cover").setAttribute("src", BLANK);
   }
   for (const id of ["toggle", "seek"]) $(id).disabled = !has;
   $("prev").disabled = !has || !state.many;
   $("next").disabled = !has || !state.many;
-  $("icon-play").hidden = !!(state && state.playing);
-  $("icon-pause").hidden = !(state && state.playing);
+  $("icon-play").toggleAttribute("hidden", !!(state && state.playing));
+  $("icon-pause").toggleAttribute("hidden", !(state && state.playing));
   $("toggle").setAttribute("aria-label", state && state.playing ? "Pause" : "Play");
   if (state && !volumeDragging) {
     $("volume").value = String(state.volume ?? 100);
@@ -50,6 +53,9 @@ function tick() {
   $("remaining").textContent = total ? clock(total) : "0:00";
 }
 
+$("cover").addEventListener("error", () => {
+  if ($("cover").getAttribute("src") !== BLANK) $("cover").setAttribute("src", BLANK);
+});
 window.sonoraMini.onState((next) => {
   state = next ? { ...next, at: Date.now() } : null;
   draw();

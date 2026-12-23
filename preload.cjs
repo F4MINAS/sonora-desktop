@@ -8,6 +8,9 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 const clean = (value) => (typeof value === "string" ? value.slice(0, 160) : "");
+/* A kept song's cover is a data URL: a 512 px JPEG is tens of kilobytes, so it
+   gets room the title and artist do not. The shell still checks what it is. */
+const COVER_MAX = 1_000_000;
 
 /* The shell's latest window state is kept here, not in the page: a page that
    asks after the window was hidden still has to be told. */
@@ -73,7 +76,7 @@ contextBridge.exposeInMainWorld("sonoraDesktop", {
       hasTrack: state?.hasTrack === true,
       fileAudio: state?.fileAudio === true,
       many: state?.many === true,
-      cover: typeof state?.cover === "string" ? state.cover.slice(0, 600) : "",
+      cover: typeof state?.cover === "string" ? state.cover.slice(0, COVER_MAX) : "",
       position: Number.isFinite(state?.position) ? state.position : 0,
       duration: Number.isFinite(state?.duration) ? state.duration : 0,
       volume: Number.isFinite(state?.volume) ? state.volume : 100,

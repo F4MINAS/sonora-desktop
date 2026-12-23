@@ -27,4 +27,6 @@ contextBridge.exposeInMainWorld("sonoraMini", {
   },
   showMain: () => ipcRenderer.send("sonora:mini-show-main"),
   close: () => ipcRenderer.send("sonora:mini-close"),
+  resize: (size) => ipcRenderer.send("sonora:mini-resize", size),
+  resizeEnd: (size) => ipcRenderer.send("sonora:mini-resize-end", size),
 });

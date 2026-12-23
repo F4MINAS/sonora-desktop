@@ -19,6 +19,8 @@ button { -webkit-app-region: no-drag; display: inline-grid; place-items: center;
   background: transparent; color: var(--fg); cursor: pointer; border-radius: 10px; }
 button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
 button:disabled { opacity: 0.35; cursor: default; }
+button:focus { outline: none; }
+button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: 2px; }
 header button { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: #f2f2f2; color: #1a1a1a; }
 header button:hover:not(:disabled) { background: #fff; }
 .volume { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); }

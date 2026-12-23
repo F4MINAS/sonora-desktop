@@ -1,11 +1,18 @@
-:root { color-scheme: dark; --bg: #0b0c11; --fg: #f2f4fb; --muted: #98a0b4; --accent: #2447f5; }
+:root { color-scheme: dark; --bg: #0b0c11; --fg: #f2f4fb; --muted: #98a0b4; --accent: #2447f5; --radius: 2px; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
   font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
   -webkit-user-select: none; user-select: none; }
-.mini { position: relative; display: flex; gap: 12px; align-items: center; height: 100%; padding: 12px;
-  background: var(--bg); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px;
-  -webkit-app-region: drag; }
+.mini { position: absolute; top: 0; left: 0; width: 340px; height: 124px; display: flex; gap: 12px; align-items: center; padding: 12px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0.06) 100%), rgba(14, 15, 21, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-app-region: drag;
+  transform: scale(1);
+  transform-origin: top left; }
 .cover { flex: none; width: 96px; height: 96px; border-radius: 8px; object-fit: cover;
   background: linear-gradient(135deg, #2447f5, #0b0c11); }
 .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -15,11 +22,19 @@ p { margin: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-
 .bar span { display: block; height: 100%; width: 0; background: var(--accent); }
 .row { display: flex; align-items: center; gap: 6px; }
 button { -webkit-app-region: no-drag; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
-  border: 0; border-radius: 50%; background: transparent; color: var(--fg); cursor: pointer; }
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--fg); cursor: pointer; }
 button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
 button:disabled { opacity: 0.35; cursor: default; }
+button:focus { outline: none; }
+button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: 2px; }
 button.play { width: 38px; height: 38px; background: var(--accent); }
-button.play:hover:not(:disabled) { background: #3a5cff; }
+button.play:hover:not(:disabled) { background: #1a37d2; }
 .corner { position: absolute; top: 6px; right: 6px; display: flex; gap: 0; }
-.corner button { width: 24px; height: 24px; color: var(--muted); }
+.corner button { width: 24px; height: 24px; color: rgba(242, 244, 251, 0.45); }
+.corner button:hover:not(:disabled) { color: var(--fg); }
+.grip { position: absolute; right: 4px; bottom: 4px; -webkit-app-region: no-drag; cursor: nwse-resize;
+  color: rgba(242, 244, 251, 0.25); opacity: 0; transition: opacity 0.15s ease; }
+.mini:hover .grip { opacity: 1; }
+.grip:hover { color: rgba(242, 244, 251, 0.5); }
+.grip svg { display: block; }
 [hidden] { display: none !important; }

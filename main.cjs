@@ -180,6 +180,14 @@ function writePreferences(patch) {
 
 const MINI_SIZE = { width: 340, height: 124 };
 
+function miniSize() {
+  const saved = readPreferences().miniSize;
+  if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
+    return { width: Math.max(170, Math.min(680, Math.round(saved.width))), height: Math.max(62, Math.min(248, Math.round(saved.height))) };
+  }
+  return { ...MINI_SIZE };
+}
+
 function miniState() {
   return {
     title: playback.title,
@@ -211,6 +219,7 @@ function sendMiniState() {
 function miniPosition() {
   const saved = readPreferences().miniBounds;
   const displays = screen.getAllDisplays();
+  const size = miniSize();
   if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
     const onScreen = displays.some((d) => {
       const b = d.workArea;
@@ -219,20 +228,21 @@ function miniPosition() {
     if (onScreen) return { x: Math.round(saved.x), y: Math.round(saved.y) };
   }
   const area = screen.getPrimaryDisplay().workArea;
-  return { x: area.x + area.width - MINI_SIZE.width - 24, y: area.y + area.height - MINI_SIZE.height - 24 };
+  return { x: area.x + area.width - size.width - 24, y: area.y + area.height - size.height - 24 };
 }
 
 function createMini() {
   if (miniWindow && !miniWindow.isDestroyed()) return;
   const { x, y } = miniPosition();
+  const winSize = miniSize();
   const win = new BrowserWindow({
-    ...MINI_SIZE,
+    ...winSize,
     x,
     y,
     useContentSize: true,
     frame: false,
     transparent: true,
-    resizable: false,
+    resizable: true,
     maximizable: false,
     fullscreenable: false,
     minimizable: false,
@@ -241,6 +251,9 @@ function createMini() {
     hasShadow: true,
     show: false,
     title: "Sonora mini player",
+    vibrancy: "under-window",
+    visualEffectState: "active",
+    backgroundColor: "#00000000",
     webPreferences: {
       preload: path.join(__dirname, "mini-preload.cjs"),
       contextIsolation: true,
@@ -269,6 +282,15 @@ function createMini() {
     if (miniWindow === win) miniWindow = null;
     refreshTray();
     publishMini();
+  });
+  win.on("resized", () => {
+    if (win.isDestroyed()) return;
+    const [width, height] = win.getContentSize();
+    writePreferences({ miniSize: { width, height } });
+  });
+  win.on("resizing", () => {
+    // The window is resizing; update the scale on the page.
+    win.webContents.send("sonora:mini-resize", { width: win.getContentSize()[0], height: win.getContentSize()[1] });
   });
   void win.loadFile(path.join(__dirname, "mini", "mini.html"));
 }
@@ -919,12 +941,18 @@ function runMiniSmokeTest() {
       playback.many = true;
       playback.playing = true;
       playback.duration = 200;
+      /* A kept song's cover is a data URL: the mini player must draw it. */
+      playback.cover =
+        "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
       sendMiniState();
       win.webContents
-        .executeJavaScript('document.getElementById("title").textContent')
-        .then((text) => {
-          console.log("mini-smoke-title:" + text);
-          if (text !== "Smoke test song") return app.exit(3);
+        .executeJavaScript(
+          '({ title: document.getElementById("title").textContent, cover: document.getElementById("cover").getAttribute("src") || "" })',
+        )
+        .then(({ title, cover }) => {
+          console.log("mini-smoke-title:" + title + " mini-smoke-cover:" + cover.slice(0, 22));
+          if (title !== "Smoke test song") return app.exit(3);
+          if (!cover.startsWith("data:image/")) return app.exit(8);
           createWidget();
           const panel = widgetWindow;
           if (!panel) return app.exit(5);
@@ -970,9 +998,14 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
     playback.hasTrack = state?.hasTrack === true;
     playback.fileAudio = state?.fileAudio === true;
     playback.many = state?.many === true;
-    // Only an https picture: the mini player draws it, and must not load anything else.
-    playback.cover =
-      typeof state?.cover === "string" && /^https:\/\//.test(state.cover) ? state.cover.slice(0, 600) : "";
+    // An https picture, or a kept song's data:image cover: the mini player
+    // draws it, and must not load anything else.
+    const rawCover = typeof state?.cover === "string" ? state.cover : "";
+    playback.cover = /^https:\/\//.test(rawCover)
+      ? rawCover.slice(0, 600)
+      : /^data:image\/(?:jpeg|jpg|png|webp);base64,/.test(rawCover)
+        ? rawCover.slice(0, 1_000_000)
+        : "";
     const num = (value) => (Number.isFinite(value) && value >= 0 ? Math.min(value, 86400) : 0);
     playback.position = num(state?.position);
     playback.duration = num(state?.duration);
@@ -1008,6 +1041,17 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
     // Closing from the widget closes the widget; from the mini player, the mini player.
     if (widgetWindow && !widgetWindow.isDestroyed() && event.sender === widgetWindow.webContents) setWidgetOpen(false);
     else setMiniOpen(false);
+  });
+  ipcMain.on("sonora:mini-resize", (event, size) => {
+    if (!isPanel(event.sender)) return;
+    if (!miniWindow || miniWindow.isDestroyed()) return;
+    miniWindow.setContentSize(size.width, size.height);
+  });
+  ipcMain.on("sonora:mini-resize-end", (event, size) => {
+    if (!isPanel(event.sender)) return;
+    if (!miniWindow || miniWindow.isDestroyed()) return;
+    const [width, height] = miniWindow.getContentSize();
+    writePreferences({ miniSize: { width, height } });
   });
   /* The page's own "mini player" button. */
   ipcMain.on("sonora:mini-toggle", (event) => {
