@@ -3,38 +3,45 @@
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
   font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
   -webkit-user-select: none; user-select: none; }
-.mini { position: absolute; top: 0; left: 0; width: 340px; height: 124px; display: flex; gap: 12px; align-items: center; padding: 12px;
+/* One design pixel of the 340 × 124 card, grown with the window's smaller side.
+   The card fills the window and every part (cover, words, buttons) grows
+   together, so a larger mini player is a larger player, not a small player in
+   a corner with empty space around it. */
+body { container-type: size; --u: min(0.29412cqw, 0.80645cqh); }
+.mini { position: absolute; inset: 0; display: flex; gap: calc(12 * var(--u)); align-items: center; padding: calc(12 * var(--u));
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0.06) 100%), rgba(14, 15, 21, 0.52);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 14px;
+  border-radius: calc(14 * var(--u));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   backdrop-filter: blur(22px) saturate(180%);
-  -webkit-app-region: drag;
-  transform: scale(1);
-  transform-origin: top left; }
-.cover { flex: none; width: 96px; height: 96px; border-radius: 8px; object-fit: cover;
+  -webkit-app-region: drag; }
+.cover { flex: none; width: calc(96 * var(--u)); height: calc(96 * var(--u)); border-radius: calc(8 * var(--u)); object-fit: cover;
   background: linear-gradient(135deg, #2447f5, #0b0c11); }
-.words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-h1 { margin: 0; font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
-p { margin: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar { height: 3px; margin: 8px 0 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(2 * var(--u)); }
+h1 { margin: 0; font-size: calc(15 * var(--u)); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: calc(44 * var(--u)); }
+p { margin: 0; color: var(--muted); font-size: calc(13 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { height: max(2px, calc(3 * var(--u))); margin: calc(8 * var(--u)) 0 calc(4 * var(--u)); border-radius: max(1px, calc(2 * var(--u))); background: rgba(255, 255, 255, 0.14); overflow: hidden; }
 .bar span { display: block; height: 100%; width: 0; background: var(--accent); }
-.row { display: flex; align-items: center; gap: 6px; }
-button { -webkit-app-region: no-drag; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
+.row { display: flex; align-items: center; gap: calc(6 * var(--u)); }
+button { -webkit-app-region: no-drag; display: inline-grid; place-items: center; width: calc(34 * var(--u)); height: calc(34 * var(--u)); padding: 0;
   border: 0; border-radius: var(--radius); background: transparent; color: var(--fg); cursor: pointer; }
+.row button svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
 button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
 button:disabled { opacity: 0.35; cursor: default; }
+/* Square buttons with the player's 2px corners, not circles; keyboard focus gets a clean white ring. */
 button:focus { outline: none; }
 button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: 2px; }
-button.play { width: 38px; height: 38px; background: var(--accent); }
+button.play { width: calc(38 * var(--u)); height: calc(38 * var(--u)); background: var(--accent); }
 button.play:hover:not(:disabled) { background: #1a37d2; }
-.corner { position: absolute; top: 6px; right: 6px; display: flex; gap: 0; }
-.corner button { width: 24px; height: 24px; color: rgba(242, 244, 251, 0.45); }
+.row button.play svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
+.corner { position: absolute; top: calc(6 * var(--u)); right: calc(6 * var(--u)); display: flex; gap: 0; }
+.corner button { width: calc(24 * var(--u)); height: calc(24 * var(--u)); color: rgba(242, 244, 251, 0.45); }
+.corner button svg { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
 .corner button:hover:not(:disabled) { color: var(--fg); }
-.grip { position: absolute; right: 4px; bottom: 4px; -webkit-app-region: no-drag; cursor: nwse-resize;
+.grip { position: absolute; right: calc(4 * var(--u)); bottom: calc(4 * var(--u)); -webkit-app-region: no-drag; cursor: nwse-resize;
   color: rgba(242, 244, 251, 0.25); opacity: 0; transition: opacity 0.15s ease; }
+.grip svg { display: block; width: calc(16 * var(--u)); height: calc(16 * var(--u)); }
 .mini:hover .grip { opacity: 1; }
 .grip:hover { color: rgba(242, 244, 251, 0.5); }
-.grip svg { display: block; }
 [hidden] { display: none !important; }

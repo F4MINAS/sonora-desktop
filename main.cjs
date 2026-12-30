@@ -182,8 +182,10 @@ const MINI_SIZE = { width: 340, height: 124 };
 
 function miniSize() {
   const saved = readPreferences().miniSize;
-  if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
-    return { width: Math.max(170, Math.min(680, Math.round(saved.width))), height: Math.max(62, Math.min(248, Math.round(saved.height))) };
+  if (saved && Number.isFinite(saved.width)) {
+    /* Keep the card's 340:124 shape even if an older size was saved off-shape. */
+    const width = Math.max(170, Math.min(680, Math.round(saved.width)));
+    return { width, height: Math.round((width * MINI_SIZE.height) / MINI_SIZE.width) };
   }
   return { ...MINI_SIZE };
 }
@@ -268,6 +270,9 @@ function createMini() {
   // Above full-screen apps and on every desktop, like a widget.
   win.setAlwaysOnTop(true, "floating");
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  /* A dragged edge keeps the card's 340:124 shape, so a larger window is
+     always a larger player and never a card with empty room around it. */
+  if (typeof win.setAspectRatio === "function") win.setAspectRatio(MINI_SIZE.width / MINI_SIZE.height);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.once("ready-to-show", () => {

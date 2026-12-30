@@ -20,12 +20,6 @@ function elapsed(now) {
   return Math.max(0, Math.min(state.duration, state.position + drift));
 }
 
-function updateScale() {
-  if (isDragging) return;
-  const scale = Math.min(window.innerWidth / BASE_W, window.innerHeight / BASE_H);
-  els.mini.style.transform = 'scale(' + scale + ')';
-}
-
 function draw() {
   const has = !!state && state.hasTrack;
   els.mini.dataset.empty = String(!has);
@@ -62,50 +56,32 @@ els.prev.addEventListener("click", () => window.sonoraMini.command("prev"));
 els.next.addEventListener("click", () => window.sonoraMini.command("next"));
 $("close").addEventListener("click", () => window.sonoraMini.close());
 
-// Resize handle logic
-let resizing = false;
+// Resize handle: the window keeps the card's 340:124 shape; the page's CSS
+// grows the whole card to fill it (no separate scale step in this script).
 let startMouse = null;
-let startSize = null;
-let isDragging = false;
+
+const sizeFor = (dx, startWidth) => {
+  const width = Math.max(170, Math.min(680, startWidth + dx));
+  return { width, height: Math.round((width * BASE_H) / BASE_W) };
+};
 
 els.grip.addEventListener("pointerdown", (e) => {
-  resizing = true;
-  isDragging = true;
-  startMouse = { x: e.screenX, y: e.screenY };
-  startSize = { width: window.innerWidth, height: window.innerHeight };
+  startMouse = { x: e.screenX, width: window.innerWidth };
   els.grip.setPointerCapture(e.pointerId);
   e.preventDefault();
 });
 
 window.addEventListener("pointermove", (e) => {
-  if (!resizing || !startMouse || !startSize) return;
-  const dx = e.screenX - startMouse.x;
-  const dy = e.screenY - startMouse.y;
-  // Maintain aspect ratio 340:124
-  const newWidth = Math.max(170, Math.min(680, startSize.width + dx));
-  const newHeight = Math.round(newWidth * BASE_H / BASE_W);
-  const scale = Math.min(newWidth / BASE_W, newHeight / BASE_H);
-  els.mini.style.transform = 'scale(' + scale + ')';
-  window.sonoraMini.resize({ width: newWidth, height: newHeight });
+  if (!startMouse) return;
+  window.sonoraMini.resize(sizeFor(e.screenX - startMouse.x, startMouse.width));
 });
 
 window.addEventListener("pointerup", (e) => {
-  if (resizing) {
-    resizing = false;
-    isDragging = false;
-    const dx = e.screenX - startMouse.x;
-    const dy = e.screenY - startMouse.y;
-    const newWidth = Math.max(170, Math.min(680, startSize.width + dx));
-    const newHeight = Math.round(newWidth * BASE_H / BASE_W);
-    window.sonoraMini.resizeEnd({ width: newWidth, height: newHeight });
-    startMouse = null;
-    startSize = null;
-    // Sync the scale with the actual window size after drag ends.
-    requestAnimationFrame(() => updateScale());
-  }
+  if (!startMouse) return;
+  const size = sizeFor(e.screenX - startMouse.x, startMouse.width);
+  startMouse = null;
+  window.sonoraMini.resizeEnd(size);
 });
 
-window.addEventListener("resize", updateScale);
-updateScale();
 window.setInterval(tick, 500);
 draw();
