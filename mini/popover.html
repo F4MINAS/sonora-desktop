@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src https: data:; style-src 'self'; script-src 'self'"
+    />
+    <title>Sonora</title>
+    <link rel="stylesheet" href="popover.css" />
+  </head>
+  <body>
+    <main class="pop" id="pop" data-empty="true" data-queue="closed">
+      <span class="tip" aria-hidden="true"></span>
+      <img class="cover" id="cover" alt="" draggable="false" />
+      <section class="meta">
+        <h1 id="title">Nothing playing</h1>
+        <p id="artist">Pick a song in Sonora</p>
+      </section>
+      <section class="seek-wrap" aria-label="Playback position">
+        <input
+          id="seek"
+          class="range"
+          type="range"
+          min="0"
+          max="1000"
+          value="0"
+          aria-label="Seek"
+          disabled
+        />
+        <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+      </section>
+      <section class="controls" aria-label="Playback controls">
+        <button id="like" type="button" aria-label="Like song" aria-pressed="false" title="Like song" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20.4 3.9 12.3a5.1 5.1 0 0 1 7.2-7.2l.9.9.9-.9a5.1 5.1 0 0 1 7.2 7.2z" />
+          </svg>
+        </button>
+        <button id="prev" type="button" aria-label="Previous song" title="Previous" disabled>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path fill="currentColor" d="M11 6v12l-8.5-6zM21 6v12l-8.5-6z" />
+          </svg>
+        </button>
+        <button id="toggle" type="button" aria-label="Play" title="Play" disabled>
+          <svg id="icon-play" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path fill="currentColor" d="M7 4.5v15l13-7.5z" />
+          </svg>
+          <svg id="icon-pause" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" hidden>
+            <path fill="currentColor" d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z" />
+          </svg>
+        </button>
+        <button id="next" type="button" aria-label="Next song" title="Next" disabled>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path fill="currentColor" d="M13 6v12l8.5-6zM3 6v12l8.5-6z" />
+          </svg>
+        </button>
+        <button id="queue" type="button" aria-label="Open queue in Sonora" title="Open queue in Sonora" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <rect x="3.5" y="5" width="17" height="14" rx="3" />
+            <path d="M7.5 10h9M7.5 14h9" />
+          </svg>
+        </button>
+      </section>
+      <button
+        class="queue-toggle"
+        id="queue-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="queue-panel"
+      >
+        <span>Queue · Playlists</span>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      <section class="stage">
+        <div class="queue-panel" id="queue-panel" hidden>
+          <div class="q-col">
+            <h3>Up next</h3>
+            <div class="q-list" id="queue-list"></div>
+          </div>
+          <div class="q-col">
+            <h3>Playlists</h3>
+            <div class="q-list" id="playlist-list"></div>
+          </div>
+        </div>
+        <section class="lyrics" id="lyrics" aria-label="Lyrics">
+          <div class="lyrics-view" id="lyrics-view" data-mode="empty">
+            <div class="lyrics-track" id="lyrics-track"></div>
+            <p class="lyrics-empty" id="lyrics-empty">Play something in Sonora to see the lyrics.</p>
+          </div>
+        </section>
+      </section>
+    </main>
+    <script src="popover.js"></script>
+  </body>
+</html>

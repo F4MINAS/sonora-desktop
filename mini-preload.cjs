@@ -15,7 +15,13 @@ contextBridge.exposeInMainWorld("sonoraMini", {
     return () => ipcRenderer.removeListener("sonora:mini-state", wrapped);
   },
   command: (command) => {
-    if (command === "toggle" || command === "next" || command === "prev") {
+    if (
+      command === "toggle" ||
+      command === "next" ||
+      command === "prev" ||
+      command === "like" ||
+      command === "queue"
+    ) {
       ipcRenderer.send("sonora:mini-command", command);
     }
   },

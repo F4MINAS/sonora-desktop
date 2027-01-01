@@ -80,6 +80,10 @@ let updater;
 let checkingManually = false;
 let keepInBackground = true;
 let miniWindow = null;
+/** The macOS menu bar panel shown when the waveform tray icon is clicked. */
+let popoverWindow = null;
+let popoverBlurTimer = null;
+let popoverLastHiddenAt = 0;
 /** The larger "now playing" desktop widget, and whether the listener keeps it on. */
 let widgetWindow = null;
 let widgetOpen = false;
@@ -101,6 +105,10 @@ const playback = {
   position: 0,
   duration: 0,
   volume: 100,
+  liked: false,
+  lyrics: null,
+  queue: [],
+  playlists: [],
 };
 
 function isAppUrl(raw) {
@@ -201,12 +209,16 @@ function miniState() {
     position: playback.position,
     duration: playback.duration,
     volume: playback.volume,
+    liked: playback.liked,
+    lyrics: playback.lyrics,
+    queue: playback.queue,
+    playlists: playback.playlists,
   };
 }
 
-/** The two small windows (mini player, desktop widget) draw the same state. */
+/** The small windows (mini player, widget, Mac menu bar panel) draw the same state. */
 function panels() {
-  return [miniWindow, widgetWindow].filter((win) => win && !win.isDestroyed());
+  return [miniWindow, widgetWindow, popoverWindow].filter((win) => win && !win.isDestroyed());
 }
 
 function isPanel(sender) {
@@ -392,6 +404,132 @@ function setMiniOpen(next) {
   refreshTray();
 }
 
+/* ------------------------------------------------------- macOS menu bar panel */
+
+const POPOVER_WIDTH = 372;
+
+function popoverBounds() {
+  const display = tray
+    ? screen.getDisplayNearestPoint({
+        x: Math.round(tray.getBounds().x + tray.getBounds().width / 2),
+        y: Math.round(tray.getBounds().y + tray.getBounds().height / 2),
+      })
+    : screen.getPrimaryDisplay();
+  const area = display.workArea;
+  const trayBounds = tray ? tray.getBounds() : area;
+  const width = POPOVER_WIDTH;
+  const height = Math.max(440, Math.min(660, area.height - 14));
+  const x = Math.min(
+    area.x + area.width - width - 8,
+    Math.max(area.x + 8, Math.round(trayBounds.x + trayBounds.width / 2 - width / 2)),
+  );
+  const y = Math.max(area.y, Math.round(trayBounds.y + trayBounds.height + 2));
+  return { x, y, width, height };
+}
+
+function createPopover() {
+  if (popoverWindow && !popoverWindow.isDestroyed()) return popoverWindow;
+  const bounds = popoverBounds();
+  const win = new BrowserWindow({
+    ...bounds,
+    useContentSize: true,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    maximizable: false,
+    fullscreenable: false,
+    minimizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: true,
+    show: false,
+    acceptFirstMouse: true,
+    title: "Sonora",
+    backgroundColor: "#00000000",
+    webPreferences: {
+      preload: path.join(__dirname, "mini-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+  popoverWindow = win;
+  win.setAlwaysOnTop(true, "pop-up-menu");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.on("blur", () => {
+    if (popoverBlurTimer) clearTimeout(popoverBlurTimer);
+    popoverBlurTimer = setTimeout(() => {
+      popoverBlurTimer = null;
+      if (popoverWindow === win && !win.isDestroyed() && win.isVisible()) hidePopover();
+    }, 140);
+  });
+  win.on("closed", () => {
+    if (popoverWindow === win) popoverWindow = null;
+    if (popoverBlurTimer) {
+      clearTimeout(popoverBlurTimer);
+      popoverBlurTimer = null;
+    }
+  });
+  void win.loadFile(path.join(__dirname, "mini", "popover.html"));
+  return win;
+}
+
+function positionPopover() {
+  if (!popoverWindow || popoverWindow.isDestroyed()) return;
+  const bounds = popoverBounds();
+  popoverWindow.setSize(bounds.width, bounds.height);
+  popoverWindow.setPosition(bounds.x, bounds.y, false);
+}
+
+function showPopover() {
+  const win = createPopover();
+  if (!win) return;
+  const reveal = () => {
+    if (win.isDestroyed()) return;
+    positionPopover();
+    win.show();
+    win.focus();
+    sendMiniState();
+  };
+  if (win.webContents.isLoading()) win.once("ready-to-show", reveal);
+  else reveal();
+}
+
+function hidePopover() {
+  if (popoverBlurTimer) {
+    clearTimeout(popoverBlurTimer);
+    popoverBlurTimer = null;
+  }
+  const win = popoverWindow;
+  if (!win || win.isDestroyed()) return;
+  if (win.isVisible()) {
+    win.hide();
+    popoverLastHiddenAt = Date.now();
+  }
+}
+
+function trayClicked() {
+  const win = popoverWindow;
+  if (win && !win.isDestroyed() && win.isVisible()) {
+    hidePopover();
+    return;
+  }
+  /* A click on the tray icon makes the panel blur first; the same click must
+     close the panel, not open it again. */
+  if (Date.now() - popoverLastHiddenAt < 280) {
+    popoverLastHiddenAt = 0;
+    return;
+  }
+  popoverLastHiddenAt = 0;
+  showPopover();
+}
+
 function setMiniAuto(next) {
   miniAuto = next;
   writePreferences({ miniAuto: next });
@@ -466,57 +604,61 @@ function setKeepInBackground(next) {
   refreshTray();
 }
 
+function trayMenuTemplate() {
+  return [
+    { label: traySong(), enabled: false },
+    { type: "separator" },
+    { label: "Show Sonora", click: showWindow },
+    {
+      label: playback.playing ? "Pause" : "Play",
+      enabled: playback.hasTrack,
+      click: () => sendCommand("toggle"),
+    },
+    { label: "Next", enabled: playback.hasTrack && playback.many, click: () => sendCommand("next") },
+    {
+      label: "Previous",
+      enabled: playback.hasTrack && playback.many,
+      click: () => sendCommand("prev"),
+    },
+    { type: "separator" },
+    {
+      label: "Mini player",
+      type: "checkbox",
+      checked: miniOpen,
+      accelerator: "CommandOrControl+Shift+M",
+      click: (item) => setMiniOpen(item.checked),
+    },
+    {
+      label: "Desktop widget",
+      type: "checkbox",
+      checked: widgetOpen,
+      click: (item) => setWidgetOpen(item.checked),
+    },
+    {
+      label: "Show the mini player when the window is hidden",
+      type: "checkbox",
+      checked: miniAuto,
+      click: (item) => setMiniAuto(item.checked),
+    },
+    { type: "separator" },
+    {
+      label: "Keep playing when the window is closed",
+      type: "checkbox",
+      checked: keepInBackground,
+      click: (item) => setKeepInBackground(item.checked),
+    },
+    { label: "Check for Updates…", click: () => checkForUpdates(true) },
+    { type: "separator" },
+    { label: "Quit Sonora", click: quitApp },
+  ];
+}
+
 function refreshTray() {
   if (!tray) return;
   tray.setToolTip(`Sonora · ${traySong()}`);
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: traySong(), enabled: false },
-      { type: "separator" },
-      { label: "Show Sonora", click: showWindow },
-      {
-        label: playback.playing ? "Pause" : "Play",
-        enabled: playback.hasTrack,
-        click: () => sendCommand("toggle"),
-      },
-      { label: "Next", enabled: playback.hasTrack && playback.many, click: () => sendCommand("next") },
-      {
-        label: "Previous",
-        enabled: playback.hasTrack && playback.many,
-        click: () => sendCommand("prev"),
-      },
-      { type: "separator" },
-      {
-        label: "Mini player",
-        type: "checkbox",
-        checked: miniOpen,
-        accelerator: "CommandOrControl+Shift+M",
-        click: (item) => setMiniOpen(item.checked),
-      },
-      {
-        label: "Desktop widget",
-        type: "checkbox",
-        checked: widgetOpen,
-        click: (item) => setWidgetOpen(item.checked),
-      },
-      {
-        label: "Show the mini player when the window is hidden",
-        type: "checkbox",
-        checked: miniAuto,
-        click: (item) => setMiniAuto(item.checked),
-      },
-      { type: "separator" },
-      {
-        label: "Keep playing when the window is closed",
-        type: "checkbox",
-        checked: keepInBackground,
-        click: (item) => setKeepInBackground(item.checked),
-      },
-      { label: "Check for Updates…", click: () => checkForUpdates(true) },
-      { type: "separator" },
-      { label: "Quit Sonora", click: quitApp },
-    ]),
-  );
+  if (process.platform !== "darwin") {
+    tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
+  }
 }
 
 function createTray() {
@@ -525,8 +667,17 @@ function createTray() {
     tray = new Tray(trayIcon());
     tray.setToolTip("Sonora");
     refreshTray();
-    if (process.platform !== "darwin") tray.on("click", showWindow);
-    tray.on("double-click", showWindow);
+    if (process.platform === "darwin") {
+      /* Left click opens the custom menu bar panel; right click keeps the
+         native menu for settings, widgets, updates and quitting. */
+      tray.on("click", trayClicked);
+      tray.on("right-click", () => {
+        tray.popUpContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
+      });
+    } else {
+      tray.on("click", showWindow);
+      tray.on("double-click", showWindow);
+    }
   } catch {
     // A desktop without a tray (some bare Linux sessions) still gets the app;
     // closing the window then keeps the old quit behaviour.
@@ -860,6 +1011,10 @@ function createWindow() {
     playback.cover = "";
     playback.position = 0;
     playback.duration = 0;
+    playback.liked = false;
+    playback.lyrics = null;
+    playback.queue = [];
+    playback.playlists = [];
     refreshTray();
     syncBlocker();
     sendMiniState();
@@ -958,25 +1113,110 @@ function runMiniSmokeTest() {
           console.log("mini-smoke-title:" + title + " mini-smoke-cover:" + cover.slice(0, 22));
           if (title !== "Smoke test song") return app.exit(3);
           if (!cover.startsWith("data:image/")) return app.exit(8);
-          createWidget();
-          const panel = widgetWindow;
-          if (!panel) return app.exit(5);
-          panel.webContents.on("did-finish-load", () => {
+          playback.liked = true;
+          playback.lyrics = {
+            synced: [
+              { at: 0, text: "Smoke lyric one" },
+              { at: 5, text: "Smoke lyric two" },
+            ],
+            plain: "",
+            instrumental: false,
+          };
+          playback.queue = [{ id: "q1", title: "Next smoke song", artist: "Sonora", cover: "" }];
+          playback.playlists = [{ id: "p1", name: "Smoke playlist", count: 2, cover: "" }];
+          createPopover();
+          const pop = popoverWindow;
+          if (!pop) return app.exit(9);
+          pop.webContents.on("did-finish-load", () => {
             sendMiniState();
             setTimeout(() => {
-              panel.webContents
-                .executeJavaScript('document.getElementById("song").textContent')
-                .then((song) => {
-                  console.log("widget-smoke-song:" + song);
-                  app.exit(song === "Smoke test song" ? 0 : 6);
+              pop.webContents
+                .executeJavaScript(
+                  '({ title: document.getElementById("title").textContent, lyric: document.getElementById("lyrics-track").textContent || "", queue: document.getElementById("queue-list").textContent || "" })',
+                )
+                .then(({ title: popTitle, lyric, queue }) => {
+                  console.log(
+                    "popover-smoke-title:" +
+                      popTitle +
+                      " popover-smoke-lyric:" +
+                      lyric.includes("Smoke lyric one") +
+                      " popover-smoke-queue:" +
+                      queue.includes("Next smoke song"),
+                  );
+                  if (popTitle !== "Smoke test song") return app.exit(10);
+                  if (!lyric.includes("Smoke lyric one")) return app.exit(11);
+                  if (!queue.includes("Next smoke song")) return app.exit(12);
+                  createWidget();
+                  const panel = widgetWindow;
+                  if (!panel) return app.exit(5);
+                  panel.webContents.on("did-finish-load", () => {
+                    sendMiniState();
+                    setTimeout(() => {
+                      panel.webContents
+                        .executeJavaScript('document.getElementById("song").textContent')
+                        .then((song) => {
+                          console.log("widget-smoke-song:" + song);
+                          app.exit(song === "Smoke test song" ? 0 : 6);
+                        })
+                        .catch(() => app.exit(7));
+                    }, 400);
+                  });
                 })
-                .catch(() => app.exit(7));
-            }, 400);
+                .catch(() => app.exit(13));
+            }, 500);
           });
         })
         .catch(() => app.exit(4));
     });
   }
+}
+
+/* --------------------------------------------------------- desktop state sanitising */
+
+function safePicture(value) {
+  if (typeof value !== "string") return "";
+  if (/^https:\/\//.test(value)) return value.slice(0, 600);
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,/.test(value)) return value.slice(0, 1_000_000);
+  return "";
+}
+
+function cleanLyrics(value) {
+  if (!value || typeof value !== "object") return null;
+  const text = (raw) => (typeof raw === "string" ? raw.slice(0, 160) : "");
+  return {
+    synced: (Array.isArray(value.synced) ? value.synced : [])
+      .slice(0, 180)
+      .map((line) => ({ at: Number(line?.at), text: text(line?.text) }))
+      .filter((line) => Number.isFinite(line.at) && line.at >= 0),
+    plain: typeof value.plain === "string" ? value.plain.slice(0, 6000) : "",
+    instrumental: value.instrumental === true,
+  };
+}
+
+function cleanQueue(value) {
+  const text = (raw) => (typeof raw === "string" ? raw.slice(0, 160) : "");
+  return (Array.isArray(value) ? value : [])
+    .slice(0, 24)
+    .map((item) => ({
+      id: text(item?.id),
+      title: text(item?.title),
+      artist: text(item?.artist),
+      cover: safePicture(item?.cover),
+    }))
+    .filter((item) => item.title);
+}
+
+function cleanPlaylists(value) {
+  const text = (raw) => (typeof raw === "string" ? raw.slice(0, 160) : "");
+  return (Array.isArray(value) ? value : [])
+    .slice(0, 16)
+    .map((item) => ({
+      id: text(item?.id),
+      name: text(item?.name),
+      count: Number.isFinite(item?.count) ? Math.max(0, Math.min(99999, Math.round(item.count))) : 0,
+      cover: safePicture(item?.cover),
+    }))
+    .filter((item) => item.name);
 }
 
 /* -------------------------------------------------------------------- lifecycle */
@@ -1005,16 +1245,15 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
     playback.many = state?.many === true;
     // An https picture, or a kept song's data:image cover: the mini player
     // draws it, and must not load anything else.
-    const rawCover = typeof state?.cover === "string" ? state.cover : "";
-    playback.cover = /^https:\/\//.test(rawCover)
-      ? rawCover.slice(0, 600)
-      : /^data:image\/(?:jpeg|jpg|png|webp);base64,/.test(rawCover)
-        ? rawCover.slice(0, 1_000_000)
-        : "";
+    playback.cover = safePicture(state?.cover);
     const num = (value) => (Number.isFinite(value) && value >= 0 ? Math.min(value, 86400) : 0);
     playback.position = num(state?.position);
     playback.duration = num(state?.duration);
     playback.volume = Number.isFinite(state?.volume) ? Math.max(0, Math.min(100, state.volume)) : 100;
+    playback.liked = state?.liked === true;
+    playback.lyrics = cleanLyrics(state?.lyrics);
+    playback.queue = cleanQueue(state?.queue);
+    playback.playlists = cleanPlaylists(state?.playlists);
     refreshTray();
     syncBlocker();
     sendMiniState();
@@ -1036,14 +1275,30 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
   });
   ipcMain.on("sonora:mini-command", (event, command) => {
     if (!isPanel(event.sender)) return;
-    if (command === "toggle" || command === "next" || command === "prev") sendCommand(command);
+    if (
+      command === "toggle" ||
+      command === "next" ||
+      command === "prev" ||
+      command === "like" ||
+      command === "queue"
+    ) {
+      sendCommand(command);
+    }
   });
   ipcMain.on("sonora:mini-show-main", (event) => {
-    if (isPanel(event.sender)) showWindow();
+    if (!isPanel(event.sender)) return;
+    if (popoverWindow && !popoverWindow.isDestroyed() && event.sender === popoverWindow.webContents) {
+      hidePopover();
+    }
+    showWindow();
   });
   ipcMain.on("sonora:mini-close", (event) => {
     if (!isPanel(event.sender)) return;
-    // Closing from the widget closes the widget; from the mini player, the mini player.
+    // Closing from the menu bar panel hides it; from the widget or mini player it closes that window.
+    if (popoverWindow && !popoverWindow.isDestroyed() && event.sender === popoverWindow.webContents) {
+      hidePopover();
+      return;
+    }
     if (widgetWindow && !widgetWindow.isDestroyed() && event.sender === widgetWindow.webContents) setWidgetOpen(false);
     else setMiniOpen(false);
   });
@@ -1104,6 +1359,8 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
     if (updateTimer) clearInterval(updateTimer);
     if (visibilityTimer) clearInterval(visibilityTimer);
     visibilityTimer = null;
+    if (popoverBlurTimer) clearTimeout(popoverBlurTimer);
+    popoverBlurTimer = null;
     if (blockerId !== null) {
       powerSaveBlocker.stop(blockerId);
       blockerId = null;

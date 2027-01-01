@@ -7,10 +7,49 @@
  */
 const { contextBridge, ipcRenderer } = require("electron");
 
-const clean = (value) => (typeof value === "string" ? value.slice(0, 160) : "");
+const clean = (value, max = 160) => (typeof value === "string" ? value.slice(0, max) : "");
 /* A kept song's cover is a data URL: a 512 px JPEG is tens of kilobytes, so it
    gets room the title and artist do not. The shell still checks what it is. */
 const COVER_MAX = 1_000_000;
+const pic = (value) => {
+  if (typeof value !== "string") return "";
+  if (/^https:\/\//.test(value)) return value.slice(0, 600);
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,/.test(value)) return value.slice(0, COVER_MAX);
+  return "";
+};
+const lyricLines = (value) =>
+  (Array.isArray(value) ? value : [])
+    .slice(0, 180)
+    .map((line) => ({ at: Number(line?.at), text: clean(line?.text) }))
+    .filter((line) => Number.isFinite(line.at) && line.at >= 0);
+const lyricsOf = (value) => {
+  if (!value || typeof value !== "object") return null;
+  return {
+    synced: lyricLines(value.synced),
+    plain: clean(value.plain, 6000),
+    instrumental: value.instrumental === true,
+  };
+};
+const queueOf = (value) =>
+  (Array.isArray(value) ? value : [])
+    .slice(0, 24)
+    .map((item) => ({
+      id: clean(item?.id),
+      title: clean(item?.title),
+      artist: clean(item?.artist),
+      cover: pic(item?.cover),
+    }))
+    .filter((item) => item.title);
+const playlistsOf = (value) =>
+  (Array.isArray(value) ? value : [])
+    .slice(0, 16)
+    .map((item) => ({
+      id: clean(item?.id),
+      name: clean(item?.name),
+      count: Number.isFinite(item?.count) ? Math.max(0, Math.min(99999, Math.round(item.count))) : 0,
+      cover: pic(item?.cover),
+    }))
+    .filter((item) => item.name);
 
 /* The shell's latest window state is kept here, not in the page: a page that
    asks after the window was hidden still has to be told. */
@@ -76,10 +115,14 @@ contextBridge.exposeInMainWorld("sonoraDesktop", {
       hasTrack: state?.hasTrack === true,
       fileAudio: state?.fileAudio === true,
       many: state?.many === true,
-      cover: typeof state?.cover === "string" ? state.cover.slice(0, COVER_MAX) : "",
+      cover: pic(state?.cover),
       position: Number.isFinite(state?.position) ? state.position : 0,
       duration: Number.isFinite(state?.duration) ? state.duration : 0,
       volume: Number.isFinite(state?.volume) ? state.volume : 100,
+      liked: state?.liked === true,
+      lyrics: lyricsOf(state?.lyrics),
+      queue: queueOf(state?.queue),
+      playlists: playlistsOf(state?.playlists),
     }),
 
   /** Seek and volume from the desktop widget. Returns its own unsubscribe. */
@@ -95,7 +138,15 @@ contextBridge.exposeInMainWorld("sonoraDesktop", {
   onCommand: (listener) => {
     if (typeof listener !== "function") return () => {};
     const wrapped = (_event, command) => {
-      if (command === "toggle" || command === "next" || command === "prev") listener(command);
+      if (
+        command === "toggle" ||
+        command === "next" ||
+        command === "prev" ||
+        command === "like" ||
+        command === "queue"
+      ) {
+        listener(command);
+      }
     };
     ipcRenderer.on("sonora:command", wrapped);
     return () => ipcRenderer.removeListener("sonora:command", wrapped);
