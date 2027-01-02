@@ -395,6 +395,11 @@ els.seek.addEventListener("change", () => {
   tick();
 });
 
+/* Opening the panel gives its window focus, and the browser would pass that to
+   the first control and ring the seek bar. The panel takes it instead; Tab
+   still walks the controls from the top. */
+window.addEventListener("focus", () => els.pop.focus({ preventScroll: true }));
+
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape") window.sonoraMini.close();
 });

@@ -121,6 +121,10 @@ body { padding: 14px 10px 10px; }
   background: #fff;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
+/* A key press marks the handle; no box is drawn around the bar. */
+.pop:focus,
+.range:focus { outline: none; }
+.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.28); }
 .range:disabled { cursor: default; opacity: 0.5; }
 .times {
   display: flex;
