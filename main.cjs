@@ -60,6 +60,9 @@ const PARTITION = "persist:sonora";
 /** macOS and the browser agree on this ground colour; the first paint is it. */
 const BACKGROUND = "#08090d";
 
+/** How long a picked row waits for the page to load before it is dropped. */
+const PENDING_PLAY_WAIT = 30_000;
+
 /** How often a packaged app looks for a new release after launch. */
 const UPDATE_INTERVAL = 6 * 60 * 60 * 1000;
 
@@ -86,6 +89,8 @@ let popoverWindow = null;
 let popoverHeight = 0;
 let popoverBlurTimer = null;
 let popoverLastHiddenAt = 0;
+/** A row picked while the page was closed or loading: played once the page lists it. */
+let pendingPlay = null;
 /** The larger "now playing" desktop widget, and whether the listener keeps it on. */
 let widgetWindow = null;
 let widgetOpen = false;
@@ -434,6 +439,9 @@ function createPopover() {
   const bounds = popoverBounds();
   const win = new BrowserWindow({
     ...bounds,
+    /* A macOS panel takes the keyboard without activating the app, so neither
+       opening nor closing it brings the main window forward. */
+    ...(process.platform === "darwin" ? { type: "panel" } : {}),
     useContentSize: true,
     frame: false,
     transparent: true,
@@ -566,6 +574,30 @@ function traySong() {
 function sendCommand(command) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send("sonora:command", command);
+}
+
+/** Play a row picked in the menu bar panel, loading the page out of sight if it is closed. */
+function playPicked(request) {
+  const closed = !mainWindow || mainWindow.isDestroyed();
+  if (!closed && !mainWindow.webContents.isLoadingMainFrame()) {
+    pendingPlay = null;
+    mainWindow.webContents.send("sonora:desktop-play", request);
+    return;
+  }
+  pendingPlay = { ...request, until: Date.now() + PENDING_PLAY_WAIT };
+  if (closed) createWindow(true);
+}
+
+/** The page reported its lists: a row that was waiting for them can play now. */
+function playPending() {
+  if (!pendingPlay) return;
+  const { kind, id, until } = pendingPlay;
+  if (Date.now() > until) {
+    pendingPlay = null;
+    return;
+  }
+  const list = kind === "queue" ? playback.queue : playback.playlists;
+  if (list.some((item) => item.id === id)) playPicked({ kind, id });
 }
 
 /**
@@ -849,7 +881,8 @@ function showOffline(win) {
   });
 }
 
-function createWindow() {
+/** `hidden` loads the page without showing it: a row picked in the menu bar panel. */
+function createWindow(hidden = false) {
   closedWithVideo = false;
   const win = new BrowserWindow({
     width: 1280,
@@ -928,7 +961,7 @@ function createWindow() {
     return { action: "deny" };
   });
 
-  win.once("ready-to-show", () => win.show());
+  if (!hidden) win.once("ready-to-show", () => win.show());
 
   win.webContents.on(
     "did-fail-load",
@@ -1021,8 +1054,7 @@ function createWindow() {
     playback.duration = 0;
     playback.liked = false;
     playback.lyrics = null;
-    playback.queue = [];
-    playback.playlists = [];
+    // The queue and playlists stay listed: the menu bar panel can still start one.
     refreshTray();
     syncBlocker();
     sendMiniState();
@@ -1304,6 +1336,7 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
     playback.lyrics = cleanLyrics(state?.lyrics);
     playback.queue = cleanQueue(state?.queue);
     playback.playlists = cleanPlaylists(state?.playlists);
+    playPending();
     refreshTray();
     syncBlocker();
     sendMiniState();
@@ -1339,11 +1372,10 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
      panel sends this; the page plays the matching song or playlist. */
   ipcMain.on("sonora:mini-play", (event, request) => {
     if (!popoverWindow || popoverWindow.isDestroyed() || event.sender !== popoverWindow.webContents) return;
-    if (!mainWindow || mainWindow.isDestroyed()) return;
     const kind = request?.kind === "queue" || request?.kind === "playlist" ? request.kind : "";
     const id = typeof request?.id === "string" ? request.id.slice(0, 80) : "";
     if (!kind || !id) return;
-    mainWindow.webContents.send("sonora:desktop-play", { kind, id });
+    playPicked({ kind, id });
   });
   /* The menu bar panel grows for lyrics or the queue and shrinks back to its
      controls when both are closed. Only the panel sets its own height. */

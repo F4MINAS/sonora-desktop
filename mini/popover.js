@@ -74,7 +74,6 @@ function listItem(item, kind) {
     if (!item.id) return;
     if (kind === "queue") window.sonoraMini.playQueue(item.id);
     else window.sonoraMini.playPlaylist(item.id);
-    window.sonoraMini.close();
   });
   const img = document.createElement("img");
   img.alt = "";
