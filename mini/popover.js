@@ -17,7 +17,8 @@ const els = {
   prev: $("prev"),
   toggle: $("toggle"),
   next: $("next"),
-  queueBtn: $("queue"),
+  controls: $("controls"),
+  lyricsToggle: $("lyrics-toggle"),
   queueToggle: $("queue-toggle"),
   queuePanel: $("queue-panel"),
   queueList: $("queue-list"),
@@ -34,6 +35,7 @@ let state = null;
 let dragging = false;
 let lastSeek = 0;
 let queueOpen = false;
+let lyricsOpen = false;
 let listSig = "";
 let lyricsSig = "";
 let lyricsMode = "empty";
@@ -63,8 +65,17 @@ function setPicture(img, src) {
 }
 
 function listItem(item, kind) {
-  const row = document.createElement("div");
+  const row = document.createElement("button");
+  row.type = "button";
   row.className = "q-item";
+  row.title = kind === "queue" ? `Play ${item.title}` : `Play ${item.name}`;
+  row.setAttribute("aria-label", row.title);
+  row.addEventListener("click", () => {
+    if (!item.id) return;
+    if (kind === "queue") window.sonoraMini.playQueue(item.id);
+    else window.sonoraMini.playPlaylist(item.id);
+    window.sonoraMini.close();
+  });
   const img = document.createElement("img");
   img.alt = "";
   img.draggable = false;
@@ -91,8 +102,10 @@ function listItem(item, kind) {
 function renderLists() {
   const queue = Array.isArray(state?.queue) ? state.queue : [];
   const playlists = Array.isArray(state?.playlists) ? state.playlists : [];
-  const sig = `${queue.map((item) => item.id).join(",")}|${playlists
-    .map((item) => `${item.id}:${item.name}:${item.count}`)
+  const sig = `${queue
+    .map((item) => `${item.id}:${item.title}:${item.cover}`)
+    .join(",")}|${playlists
+    .map((item) => `${item.id}:${item.name}:${item.count}:${item.cover}`)
     .join(",")}`;
   if (sig === listSig) return;
   listSig = sig;
@@ -202,7 +215,60 @@ function buildLyrics(lyrics) {
   setLyricsEmpty("No lyrics for this song.");
 }
 
+/* "ready": the song has lyrics to show, so the mic appears. "loading": the
+   page is still looking, so the mic stays away but an open panel waits.
+   "none": no song or no words (an instrumental too), so the mic and the panel
+   go away. */
+function lyricsAvailability() {
+  if (!state || !state.hasTrack) return "none";
+  const lyrics = state.lyrics;
+  if (!lyrics) return "loading";
+  if (lyrics.instrumental) return "none";
+  const synced = (Array.isArray(lyrics.synced) ? lyrics.synced : []).filter(
+    (line) => line && typeof line.text === "string" && line.text.trim(),
+  );
+  if (synced.length) return "ready";
+  return String(lyrics.plain || "").trim() ? "ready" : "none";
+}
+
+function fitWindow() {
+  if (!window.sonoraMini || typeof window.sonoraMini.fitPopover !== "function") return;
+  if (queueOpen || lyricsOpen) {
+    /* The shell caps this to the screen's free height below the menu bar. */
+    window.sonoraMini.fitPopover(1000);
+    return;
+  }
+  requestAnimationFrame(() => {
+    if (queueOpen || lyricsOpen) return;
+    const height = Math.ceil(els.pop.getBoundingClientRect().height) + 24;
+    window.sonoraMini.fitPopover(height);
+  });
+}
+
+/* The chip, the queue panel and the lyrics panel share one stage: only one is
+   open at a time, the mic exists only for a song with lyrics, and a song
+   without lyrics closes an open lyrics panel. */
+function syncStage() {
+  const availability = lyricsAvailability();
+  if (availability === "none") lyricsOpen = false;
+  if (queueOpen) lyricsOpen = false;
+  const canShow = availability === "ready";
+  els.pop.dataset.queue = queueOpen ? "open" : "closed";
+  els.pop.dataset.lyrics = lyricsOpen ? "open" : "closed";
+  els.queueToggle.setAttribute("aria-expanded", String(queueOpen));
+  els.queuePanel.hidden = !queueOpen;
+  els.lyrics.hidden = !lyricsOpen;
+  els.lyricsToggle.hidden = !canShow;
+  els.lyricsToggle.disabled = !canShow;
+  els.lyricsToggle.setAttribute("aria-pressed", String(lyricsOpen));
+  els.lyricsToggle.setAttribute("aria-label", lyricsOpen ? "Hide lyrics" : "Show lyrics");
+  els.lyricsToggle.title = lyricsOpen ? "Hide lyrics" : "Show lyrics";
+  els.controls.dataset.mic = canShow ? "on" : "off";
+  fitWindow();
+}
+
 function drawLyrics() {
+  if (!lyricsOpen) return;
   const lyrics = state && state.hasTrack ? state.lyrics || null : null;
   const sig = !state || !state.hasTrack
     ? "none"
@@ -217,7 +283,6 @@ function drawLyrics() {
     lyricsSig = sig;
     buildLyrics(lyrics);
   }
-  if (queueOpen) return;
   if (lyricsMode === "synced") {
     const at = elapsed(Date.now());
     let index = -1;
@@ -248,13 +313,13 @@ function draw() {
   els.prev.disabled = !has || !state.many;
   els.next.disabled = !has || !state.many;
   els.toggle.disabled = !has;
-  els.queueBtn.disabled = !has;
   els.play.toggleAttribute("hidden", !!(state && state.playing));
   els.pause.toggleAttribute("hidden", !has || !state.playing);
   els.toggle.setAttribute("aria-label", state && state.playing ? "Pause" : "Play");
   els.toggle.title = state && state.playing ? "Pause" : "Play";
   drawLike();
   renderLists();
+  syncStage();
   drawLyrics();
 }
 
@@ -267,17 +332,12 @@ function tick() {
     els.elapsed.textContent = clock(at);
   }
   els.duration.textContent = total ? clock(total) : "0:00";
-  if (!queueOpen) drawLyrics();
+  if (lyricsOpen) drawLyrics();
   lastSeek = at;
 }
 
-function setQueueOpen(open) {
-  queueOpen = open;
-  els.pop.dataset.queue = open ? "open" : "closed";
-  els.queueToggle.setAttribute("aria-expanded", String(open));
-  els.queuePanel.hidden = !open;
-  els.lyrics.hidden = open;
-  if (!open) requestAnimationFrame(() => positionLyrics(activeLine < 0 ? 0 : activeLine));
+function reflowLyrics() {
+  if (lyricsOpen) requestAnimationFrame(() => positionLyrics(activeLine < 0 ? 0 : activeLine));
 }
 
 els.cover.addEventListener("error", () => {
@@ -299,11 +359,23 @@ els.like.addEventListener("click", () => {
   drawLike();
   window.sonoraMini.command("like");
 });
-els.queueBtn.addEventListener("click", () => {
-  window.sonoraMini.showMain();
-  window.sonoraMini.command("queue");
+els.lyricsToggle.addEventListener("click", () => {
+  if (lyricsAvailability() !== "ready") return;
+  const next = !lyricsOpen;
+  if (next) queueOpen = false;
+  lyricsOpen = next;
+  syncStage();
+  drawLyrics();
+  reflowLyrics();
 });
-els.queueToggle.addEventListener("click", () => setQueueOpen(!queueOpen));
+els.queueToggle.addEventListener("click", () => {
+  const next = !queueOpen;
+  if (next) lyricsOpen = false;
+  queueOpen = next;
+  syncStage();
+  if (queueOpen) renderLists();
+});
+window.addEventListener("resize", reflowLyrics);
 
 els.seek.addEventListener("input", () => {
   dragging = true;

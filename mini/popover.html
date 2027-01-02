@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="popover.css" />
   </head>
   <body>
-    <main class="pop" id="pop" data-empty="true" data-queue="closed">
+    <main class="pop" id="pop" data-empty="true" data-queue="closed" data-lyrics="closed">
       <span class="tip" aria-hidden="true"></span>
       <img class="cover" id="cover" alt="" draggable="false" />
       <section class="meta">
@@ -30,7 +30,7 @@
         />
         <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
       </section>
-      <section class="controls" aria-label="Playback controls">
+      <section class="controls" id="controls" data-mic="off" aria-label="Playback controls">
         <button id="like" type="button" aria-label="Like song" aria-pressed="false" title="Like song" disabled>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 20.4 3.9 12.3a5.1 5.1 0 0 1 7.2-7.2l.9.9.9-.9a5.1 5.1 0 0 1 7.2 7.2z" />
@@ -54,10 +54,11 @@
             <path fill="currentColor" d="M13 6v12l8.5-6zM3 6v12l8.5-6z" />
           </svg>
         </button>
-        <button id="queue" type="button" aria-label="Open queue in Sonora" title="Open queue in Sonora" disabled>
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-            <rect x="3.5" y="5" width="17" height="14" rx="3" />
-            <path d="M7.5 10h9M7.5 14h9" />
+        <button id="lyrics-toggle" type="button" aria-label="Show lyrics" aria-pressed="false" aria-controls="lyrics" title="Show lyrics" hidden disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" />
+            <path d="M12 18v3M9 21h6" />
           </svg>
         </button>
       </section>
@@ -84,7 +85,7 @@
             <div class="q-list" id="playlist-list"></div>
           </div>
         </div>
-        <section class="lyrics" id="lyrics" aria-label="Lyrics">
+        <section class="lyrics" id="lyrics" aria-label="Lyrics" hidden>
           <div class="lyrics-view" id="lyrics-view" data-mode="empty">
             <div class="lyrics-track" id="lyrics-track"></div>
             <p class="lyrics-empty" id="lyrics-empty">Play something in Sonora to see the lyrics.</p>

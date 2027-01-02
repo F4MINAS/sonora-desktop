@@ -82,6 +82,8 @@ let keepInBackground = true;
 let miniWindow = null;
 /** The macOS menu bar panel shown when the waveform tray icon is clicked. */
 let popoverWindow = null;
+/** The panel's last fitted height: compact with nothing open, full when a panel is. */
+let popoverHeight = 0;
 let popoverBlurTimer = null;
 let popoverLastHiddenAt = 0;
 /** The larger "now playing" desktop widget, and whether the listener keeps it on. */
@@ -470,7 +472,10 @@ function createPopover() {
     }, 140);
   });
   win.on("closed", () => {
-    if (popoverWindow === win) popoverWindow = null;
+    if (popoverWindow === win) {
+      popoverWindow = null;
+      popoverHeight = 0;
+    }
     if (popoverBlurTimer) {
       clearTimeout(popoverBlurTimer);
       popoverBlurTimer = null;
@@ -483,7 +488,10 @@ function createPopover() {
 function positionPopover() {
   if (!popoverWindow || popoverWindow.isDestroyed()) return;
   const bounds = popoverBounds();
-  popoverWindow.setSize(bounds.width, bounds.height);
+  const height = popoverHeight
+    ? Math.max(300, Math.min(bounds.height, popoverHeight))
+    : bounds.height;
+  popoverWindow.setContentSize(bounds.width, height);
   popoverWindow.setPosition(bounds.x, bounds.y, false);
 }
 
@@ -1132,35 +1140,77 @@ function runMiniSmokeTest() {
             setTimeout(() => {
               pop.webContents
                 .executeJavaScript(
-                  '({ title: document.getElementById("title").textContent, lyric: document.getElementById("lyrics-track").textContent || "", queue: document.getElementById("queue-list").textContent || "" })',
+                  `(() => {
+                    const mic = document.getElementById("lyrics-toggle");
+                    const lyrics = document.getElementById("lyrics");
+                    const row = document.querySelector("#queue-list .q-item");
+                    const before = { micHidden: mic.hidden, lyricsHidden: lyrics.hidden };
+                    mic.click();
+                    const open = { lyricsHidden: lyrics.hidden, pressed: mic.getAttribute("aria-pressed") };
+                    return {
+                      title: document.getElementById("title").textContent,
+                      lyric: document.getElementById("lyrics-track").textContent || "",
+                      queue: document.getElementById("queue-list").textContent || "",
+                      micShown: !before.micHidden,
+                      closedAtStart: before.lyricsHidden,
+                      openedByMic: !open.lyricsHidden && open.pressed === "true",
+                      rowIsButton: !!row && row.tagName === "BUTTON",
+                    };
+                  })()`,
                 )
-                .then(({ title: popTitle, lyric, queue }) => {
+                .then(({ title: popTitle, lyric, queue, micShown, closedAtStart, openedByMic, rowIsButton }) => {
                   console.log(
                     "popover-smoke-title:" +
                       popTitle +
                       " popover-smoke-lyric:" +
                       lyric.includes("Smoke lyric one") +
                       " popover-smoke-queue:" +
-                      queue.includes("Next smoke song"),
+                      queue.includes("Next smoke song") +
+                      " popover-smoke-mic:" +
+                      micShown +
+                      " popover-smoke-collapsed:" +
+                      closedAtStart +
+                      " popover-smoke-open:" +
+                      openedByMic +
+                      " popover-smoke-row:" +
+                      rowIsButton,
                   );
                   if (popTitle !== "Smoke test song") return app.exit(10);
                   if (!lyric.includes("Smoke lyric one")) return app.exit(11);
                   if (!queue.includes("Next smoke song")) return app.exit(12);
-                  createWidget();
-                  const panel = widgetWindow;
-                  if (!panel) return app.exit(5);
-                  panel.webContents.on("did-finish-load", () => {
-                    sendMiniState();
-                    setTimeout(() => {
-                      panel.webContents
-                        .executeJavaScript('document.getElementById("song").textContent')
-                        .then((song) => {
-                          console.log("widget-smoke-song:" + song);
-                          app.exit(song === "Smoke test song" ? 0 : 6);
-                        })
-                        .catch(() => app.exit(7));
-                    }, 400);
-                  });
+                  if (!micShown) return app.exit(14);
+                  if (!closedAtStart) return app.exit(15);
+                  if (!openedByMic) return app.exit(16);
+                  if (!rowIsButton) return app.exit(17);
+                  /* A song without lyrics takes the mic away and closes the panel. */
+                  playback.lyrics = { synced: [], plain: "", instrumental: false };
+                  sendMiniState();
+                  setTimeout(() => {
+                    pop.webContents
+                      .executeJavaScript(
+                        '({ micHidden: document.getElementById("lyrics-toggle").hidden, lyricsHidden: document.getElementById("lyrics").hidden })',
+                      )
+                      .then(({ micHidden, lyricsHidden }) => {
+                        console.log("popover-smoke-nolyrics:" + (micHidden && lyricsHidden));
+                        if (!micHidden || !lyricsHidden) return app.exit(18);
+                        createWidget();
+                        const panel = widgetWindow;
+                        if (!panel) return app.exit(5);
+                        panel.webContents.on("did-finish-load", () => {
+                          sendMiniState();
+                          setTimeout(() => {
+                            panel.webContents
+                              .executeJavaScript('document.getElementById("song").textContent')
+                              .then((song) => {
+                                console.log("widget-smoke-song:" + song);
+                                app.exit(song === "Smoke test song" ? 0 : 6);
+                              })
+                              .catch(() => app.exit(7));
+                          }, 400);
+                        });
+                      })
+                      .catch(() => app.exit(19));
+                  }, 150);
                 })
                 .catch(() => app.exit(13));
             }, 500);
@@ -1284,6 +1334,29 @@ if (!SMOKE_TEST && !app.requestSingleInstanceLock()) {
     ) {
       sendCommand(command);
     }
+  });
+  /* A row picked in the menu bar panel: a queue song or a playlist. Only the
+     panel sends this; the page plays the matching song or playlist. */
+  ipcMain.on("sonora:mini-play", (event, request) => {
+    if (!popoverWindow || popoverWindow.isDestroyed() || event.sender !== popoverWindow.webContents) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const kind = request?.kind === "queue" || request?.kind === "playlist" ? request.kind : "";
+    const id = typeof request?.id === "string" ? request.id.slice(0, 80) : "";
+    if (!kind || !id) return;
+    mainWindow.webContents.send("sonora:desktop-play", { kind, id });
+  });
+  /* The menu bar panel grows for lyrics or the queue and shrinks back to its
+     controls when both are closed. Only the panel sets its own height. */
+  ipcMain.on("sonora:mini-fit-height", (event, height) => {
+    const win = popoverWindow;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+    const wanted = Number(height);
+    if (!Number.isFinite(wanted)) return;
+    const bounds = popoverBounds();
+    const next = Math.max(300, Math.min(bounds.height, Math.round(wanted)));
+    popoverHeight = next;
+    const [, current] = win.getContentSize();
+    if (current !== next) win.setContentSize(POPOVER_WIDTH, next);
   });
   ipcMain.on("sonora:mini-show-main", (event) => {
     if (!isPanel(event.sender)) return;

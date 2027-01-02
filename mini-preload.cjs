@@ -31,6 +31,17 @@ contextBridge.exposeInMainWorld("sonoraMini", {
       ipcRenderer.send("sonora:mini-control", { kind, value });
     }
   },
+  /** A row picked in the menu bar panel: play a queue song or a playlist. */
+  playQueue: (id) => {
+    if (typeof id === "string" && id) ipcRenderer.send("sonora:mini-play", { kind: "queue", id: id.slice(0, 80) });
+  },
+  playPlaylist: (id) => {
+    if (typeof id === "string" && id) ipcRenderer.send("sonora:mini-play", { kind: "playlist", id: id.slice(0, 80) });
+  },
+  /** The menu bar panel fits its height to what is open. */
+  fitPopover: (height) => {
+    if (Number.isFinite(height)) ipcRenderer.send("sonora:mini-fit-height", Math.round(height));
+  },
   showMain: () => ipcRenderer.send("sonora:mini-show-main"),
   close: () => ipcRenderer.send("sonora:mini-close"),
   resize: (size) => ipcRenderer.send("sonora:mini-resize", size),

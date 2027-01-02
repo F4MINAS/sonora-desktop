@@ -134,6 +134,18 @@ contextBridge.exposeInMainWorld("sonoraDesktop", {
     };
   },
 
+  /** The menu bar panel picked a queue song or a playlist to play. */
+  onPlay: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, request) => {
+      if (!request || (request.kind !== "queue" && request.kind !== "playlist")) return;
+      const id = typeof request.id === "string" ? request.id.slice(0, 80) : "";
+      if (id) listener({ kind: request.kind, id });
+    };
+    ipcRenderer.on("sonora:desktop-play", wrapped);
+    return () => ipcRenderer.removeListener("sonora:desktop-play", wrapped);
+  },
+
   /** The tray's Play/Pause, Next and Previous. Returns its own unsubscribe. */
   onCommand: (listener) => {
     if (typeof listener !== "function") return () => {};

@@ -23,7 +23,8 @@ body { padding: 14px 10px 10px; }
 .pop {
   position: relative;
   width: 100%;
-  height: 100%;
+  height: auto;
+  max-height: 100%;
   padding: 18px 22px 14px;
   display: flex;
   flex-direction: column;
@@ -39,6 +40,10 @@ body { padding: 14px 10px 10px; }
   backdrop-filter: blur(32px) saturate(150%);
 }
 
+.pop[data-queue="open"],
+.pop[data-lyrics="open"] { height: 100%; }
+.pop[data-queue="closed"][data-lyrics="closed"] .stage { display: none; }
+
 .tip {
   position: absolute;
   top: -8px;
@@ -53,7 +58,7 @@ body { padding: 14px 10px 10px; }
 .cover {
   display: block;
   flex: none;
-  width: min(228px, 66%, 38vh);
+  width: min(228px, 66%);
   aspect-ratio: 1;
   margin: 2px auto 14px;
   border-radius: 18px;
@@ -136,6 +141,7 @@ body { padding: 14px 10px 10px; }
   margin: 8px 0 0;
   padding: 0 2px;
 }
+.controls[data-mic="off"] { grid-template-columns: repeat(4, 1fr); }
 button {
   -webkit-app-region: no-drag;
   font: inherit;
@@ -161,6 +167,7 @@ button:disabled { opacity: 0.32; cursor: default; }
 #toggle { color: rgba(255, 255, 255, 0.78); }
 #like.is-liked { color: #fff; }
 #like.is-liked svg path { fill: currentColor; }
+#lyrics-toggle[aria-pressed="true"] { color: #fff; background: rgba(255, 255, 255, 0.12); }
 
 .queue-toggle {
   position: relative;
@@ -270,7 +277,23 @@ button:disabled { opacity: 0.32; cursor: default; }
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.42);
 }
-.q-item { display: flex; align-items: center; gap: 8px; padding: 4px 2px; min-width: 0; }
+.q-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% + 4px);
+  margin: 0 -2px;
+  padding: 4px 4px;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+.q-item:hover { background: rgba(255, 255, 255, 0.07); }
+.q-item:active { background: rgba(255, 255, 255, 0.12); }
 .q-item img {
   flex: none;
   width: 28px;
